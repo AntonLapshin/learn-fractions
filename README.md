@@ -1,7 +1,7 @@
 # 🍕 Fraction Adventure
 
 A colorful, interactive web app that teaches fractions to a 3rd grader —
-tap, shade, slide and hop your way through six missions, then take an
+tap, shade, slide and hop your way through ten missions, then take an
 exam-style quiz with fresh random questions every time.
 
 No build step, no dependencies, no accounts. It works offline.
@@ -36,6 +36,17 @@ whole numbers as fractions):
    4 rounds.
 6. **🎂 Wholes & Sharing** — 4/4 = 1, whole numbers as fractions (3 = 3/1),
    and fair-sharing word problems.
+7. **🎯 Feel the Size** — fraction sense: estimation against the landmarks
+   0, 1/2 and 1 with a sliding flag, then "which is closest?" rounds.
+   Feeling where a fraction lives comes before calculating with it.
+8. **🧠 Fraction Tricks** — the missing-piece trick (7/8 > 5/6 because 1/8
+   is the smaller missing piece), the double-the-top half test, and
+   simplify-first.
+9. **🦋 Tricky Comparisons** — granular pairs like 2/13 vs 3/15 whose bars
+   look identical; the butterfly trick (cross-multiplying), explained as
+   secretly comparing 30/195 vs 39/195.
+10. **🍰 Fraction Math & Groups** — fractions of a set (2/3 of 12 stars:
+    split, then take) and adding/subtracting same-denominator pieces.
 
 Extra practice weight is deliberately given to **unit fractions, comparing,
 and plotting on a number line** — the skills that are hardest (and most
@@ -43,15 +54,20 @@ tested) at this age.
 
 ## 🎓 Exam Quiz
 
-- 10 questions generated at random each run, weighted toward unit fractions,
-  number-line plotting and comparing, plus shaded parts, equivalence,
-  the 1/2 benchmark, wholes and word problems.
+- 15 questions generated at random each run: the original skills (weighted
+  toward unit fractions, number-line plotting and comparing) plus
+  fraction-sense estimation, missing-piece and butterfly comparisons,
+  simplifying, fractions of a group, and adding fractions. Familiar
+  question types also use wider denominators than before.
 - Exam simulation: no hints or feedback while working, a timer, free
   navigation (question dots, back/next, change answers), and a warning
   before handing in with blanks.
 - Results screen: score, stars, time, best score, a full review with a
   kid-friendly explanation for every question, and one-tap links back to
   the missions that practice any missed skill.
+- **Perfect score (15/15) unlocks an animated gift** 🎁 — bonus stars, a
+  confetti celebration, and a glowing, bouncing gift banner that lives on
+  the dashboard (adventure map) from then on. Tap it for more confetti.
 
 ## Kid-friendly details
 
@@ -63,8 +79,9 @@ tested) at this age.
 - Keyboard accessible (focus rings, Enter/Space on pizza slices),
   screen-reader announcements for feedback, and
   `prefers-reduced-motion` support.
-- Denominators stay within the 3rd-grade set: 2, 3, 4, 6, 8
-  (plus 5 and 10 in a few comparison questions).
+- Early missions stay within the 3rd-grade denominator set (2, 3, 4, 6, 8);
+  later missions and the exam deliberately go more granular (up to 15) so
+  comparisons can't be settled by eyeballing bar lengths.
 
 ## Files
 

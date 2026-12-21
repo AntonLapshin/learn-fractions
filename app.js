@@ -49,7 +49,7 @@ const F = (n, d) => `${n}/${d}`; // plain-text fraction, for prompts/explanation
 function makeQuestion(rng, type) {
   switch (type) {
     case "shaded": {
-      const d = pick(rng, DENOMS); const n = randInt(rng, 1, d - 1);
+      const d = pick(rng, DENOMS.concat([5, 10])); const n = randInt(rng, 1, d - 1);
       const { choices, answerIndex } = fractionChoices(rng, [n, d],
         [[d - n, d], [n, d + 1], [n + 1, d], [d, n], [n, n + d]]);
       return { type, skill: "Parts of a whole", visual: { kind: pick(rng, ["pizza", "bar"]), n, d },
@@ -57,7 +57,7 @@ function makeQuestion(rng, type) {
         why: `${n} of the ${d} equal parts are shaded, so the fraction is ${F(n, d)}. The bottom number counts ALL the equal parts.` };
     }
     case "unitCompare": {
-      const [a, b] = shuffle(rng, DENOMS).slice(0, 2);
+      const [a, b] = shuffle(rng, DENOMS.concat([5, 10, 12])).slice(0, 2);
       const correct = a < b ? [1, a] : [1, b];
       const { choices, answerIndex } = fractionChoices(rng, correct, [[1, a], [1, b], [1, a + b], [2, Math.max(a, b)]]);
       return { type, skill: "Unit fractions", visual: { kind: "twoBars", a: [1, a], b: [1, b] },
@@ -65,7 +65,7 @@ function makeQuestion(rng, type) {
         why: `Both are ONE piece. Cutting a whole into ${Math.min(a, b)} pieces makes bigger pieces than cutting it into ${Math.max(a, b)}, so ${F(...correct)} is bigger. Bigger bottom number = smaller piece!` };
     }
     case "numberLine": {
-      const d = pick(rng, DENOMS); const n = randInt(rng, 1, d - 1);
+      const d = pick(rng, DENOMS.concat([5, 10])); const n = randInt(rng, 1, d - 1);
       const { choices, answerIndex } = fractionChoices(rng, [n, d],
         [[n + 1, d], [n - 1, d], [d - n, d], [n, d + 1], [1, d]]);
       return { type, skill: "Number line", visual: { kind: "numberLine", n, d },
@@ -81,8 +81,8 @@ function makeQuestion(rng, type) {
         a = [n1, d]; b = [n2, d];
         rule = `Same-size pieces (both cut into ${d}), so more pieces wins: ${Math.max(n1, n2)} pieces beats ${Math.min(n1, n2)}.`;
       } else { // same numerator
-        const n = randInt(rng, 2, 3);
-        const [d1, d2] = shuffle(rng, DENOMS.filter((x) => x > n)).slice(0, 2);
+        const n = randInt(rng, 2, 5);
+        const [d1, d2] = shuffle(rng, [4, 5, 6, 7, 8, 9, 10, 12].filter((x) => x > n)).slice(0, 2);
         a = [n, d1]; b = [n, d2];
         rule = `Same number of pieces (${n}), so bigger pieces win. Pieces cut into ${Math.min(d1, d2)} are bigger than pieces cut into ${Math.max(d1, d2)}.`;
       }
@@ -104,8 +104,8 @@ function makeQuestion(rng, type) {
         why: `Half of ${d} pieces is ${d / 2} pieces. ${above} pieces is more than half, so ${F(above, d)} > 1/2.` };
     }
     case "equivalent": {
-      const base = pick(rng, [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [2, 4]]);
-      const k = pick(rng, [2, 3]);
+      const base = pick(rng, [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [2, 5], [3, 5], [5, 6]]);
+      const k = pick(rng, [2, 3, 4]);
       const correct = [base[0] * k, base[1] * k];
       const { choices, answerIndex } = fractionChoices(rng, correct,
         [[base[0] + 1, base[1] + 1], [base[0] * k, base[1] + k], [base[0] + k, base[1] * k], [correct[0] + 1, correct[1]]]);
@@ -129,28 +129,129 @@ function makeQuestion(rng, type) {
     }
     case "word": {
       if (rng() < 0.5) {
-        const d = pick(rng, [3, 4, 6, 8]);
+        const d = pick(rng, [3, 4, 5, 6, 8, 10]);
         const { choices, answerIndex } = fractionChoices(rng, [1, d], [[d, 1], [1, d - 1], [d - 1, d], [2, d]]);
         return { type, skill: "Word problems", visual: { kind: "pizza", n: 1, d },
           prompt: `${d} friends share one pizza equally. What fraction of the pizza does each friend get?`,
           choices, answerIndex,
           why: `One pizza cut into ${d} equal slices — each friend gets one slice: ${F(1, d)}.` };
       }
-      const d = pick(rng, [4, 6, 8]); const eaten = randInt(rng, 1, d - 1); const left = d - eaten;
+      const d = pick(rng, [4, 5, 6, 8, 10, 12]); const eaten = randInt(rng, 1, d - 1); const left = d - eaten;
       const { choices, answerIndex } = fractionChoices(rng, [left, d], [[eaten, d], [left, d - eaten], [1, d], [left + 1, d]]);
       return { type, skill: "Word problems", visual: { kind: "bar", n: left, d },
         prompt: `A chocolate bar has ${d} equal pieces. You eat ${eaten}. What fraction is LEFT?`,
         choices, answerIndex,
         why: `${d} − ${eaten} = ${left} pieces left out of ${d}, so ${F(left, d)} is left.` };
     }
+    case "missingPiece": {
+      // (a-1)/a vs (b-1)/b — the "missing piece" trick: whoever is missing
+      // the smaller piece is closer to 1, so bigger.
+      const [a, b] = shuffle(rng, [4, 5, 6, 7, 8, 9, 10, 12]).slice(0, 2);
+      const correct = a > b ? [a - 1, a] : [b - 1, b];
+      const { choices, answerIndex } = fractionChoices(rng, correct,
+        [[a - 1, a], [b - 1, b], [1, Math.min(a, b)], [Math.min(a, b) - 2, Math.min(a, b)]]);
+      return { type, skill: "Missing-piece trick", visual: { kind: "twoBars", a: [a - 1, a], b: [b - 1, b] },
+        prompt: "Which fraction is bigger? (Trick: look at the MISSING piece!)", choices, answerIndex,
+        meta: { a, b },
+        why: `${F(a - 1, a)} is missing 1/${a} and ${F(b - 1, b)} is missing 1/${b}. The smaller missing piece is 1/${Math.max(a, b)}, so ${F(...correct)} is closer to 1 — and bigger.` };
+    }
+    case "crossCompare": {
+      // Granular fractions whose bars look almost identical (e.g. 2/13 vs
+      // 3/15): eyes can't tell, the butterfly (cross-multiply) trick can.
+      let a = null, b = null, guard = 0;
+      while (guard++ < 500) {
+        const d1 = randInt(rng, 7, 15), d2 = randInt(rng, 7, 15);
+        if (d1 === d2) continue;
+        const n1 = randInt(rng, 1, Math.floor(d1 * 0.7));
+        const n2 = randInt(rng, 1, Math.floor(d2 * 0.7));
+        if (n1 === n2) continue;
+        const diff = Math.abs(n1 / d1 - n2 / d2);
+        if (diff < 0.015 || diff > 0.13) continue;
+        a = [n1, d1]; b = [n2, d2]; break;
+      }
+      if (!a) { a = [2, 13]; b = [3, 15]; }
+      const left = a[0] * b[1], right = b[0] * a[1];
+      const sign = left > right ? ">" : "<";
+      const choices = shuffle(rng, [">", "<", "="]);
+      return { type, skill: "Butterfly trick", visual: { kind: "twoBars", a, b },
+        prompt: `Too close to tell by looking! Use the butterfly trick:  ${F(...a)}  ___  ${F(...b)}`,
+        choices, answerIndex: choices.indexOf(sign), meta: { a, b, left, right },
+        why: `Cross-multiply: ${a[0]} × ${b[1]} = ${left} and ${b[0]} × ${a[1]} = ${right}. ${Math.max(left, right)} beats ${Math.min(left, right)}, so ${F(...a)} ${sign} ${F(...b)}.` };
+    }
+    case "simplify": {
+      const base = pick(rng, [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [2, 5], [3, 5], [1, 6], [5, 6]]);
+      const k = pick(rng, [2, 3, 4]);
+      const big = [base[0] * k, base[1] * k];
+      const { choices, answerIndex } = fractionChoices(rng, base,
+        [[big[0] - 1, big[1] - 1], [base[0], big[1]], [big[0], base[1]], [base[0] + 1, base[1] + 1]]);
+      return { type, skill: "Simplifying", visual: { kind: "twoBars", a: big, b: null },
+        prompt: `Simplify ${F(...big)} — write it with the smallest numbers you can.`,
+        choices, answerIndex, meta: { big, base },
+        why: `Divide the top AND bottom of ${F(...big)} by ${k}: ${big[0]} ÷ ${k} = ${base[0]} and ${big[1]} ÷ ${k} = ${base[1]}, so ${F(...big)} = ${F(...base)}.` };
+    }
+    case "fractionOfSet": {
+      const d = pick(rng, [2, 3, 4, 6]);
+      const group = pick(rng, [2, 3, 4]);
+      const total = d * group;
+      const n = randInt(rng, 1, d - 1);
+      const answer = n * group;
+      const distractors = [...new Set([group, total - answer, answer + group, n + group, total, answer + 1, Math.max(1, answer - 1)])]
+        .filter((x) => x !== answer && x > 0).slice(0, 3);
+      const choices = shuffle(rng, [answer, ...distractors]).map(String);
+      return { type, skill: "Fraction of a group", visual: { kind: "counters", total, highlighted: total },
+        prompt: `What is ${F(n, d)} of ${total} stars?`,
+        choices, answerIndex: choices.indexOf(String(answer)), meta: { n, d, total, answer },
+        why: `Split ${total} stars into ${d} equal groups: ${total} ÷ ${d} = ${group} in each group. Take ${n} group${n === 1 ? "" : "s"}: ${n} × ${group} = ${answer}.` };
+    }
+    case "addFractions": {
+      const d = pick(rng, [4, 5, 6, 8, 10, 12]);
+      const a = randInt(rng, 1, d - 2);
+      const b = randInt(rng, 1, d - a);
+      const subtract = rng() < 0.4 && a + b > 2;
+      const correct = subtract ? [a + b - b, d] : [a + b, d]; // a+b-b keeps the story simple below
+      const { choices, answerIndex } = fractionChoices(rng, correct,
+        [[correct[0] + 1, d], [correct[0] - 1, d], [correct[0], d + d], [a, d]]);
+      return { type, skill: "Adding fractions", visual: { kind: "twoBars", a: [a, d], b: [b, d] },
+        prompt: subtract
+          ? `You have ${F(a + b, d)} of a pizza and eat ${F(b, d)}. How much is left?`
+          : `What is ${F(a, d)} + ${F(b, d)}?`,
+        choices, answerIndex, meta: { a, b, d, subtract },
+        why: subtract
+          ? `Same-size pieces, so just subtract the tops: ${a + b} − ${b} = ${a} pieces of size 1/${d} left — ${F(a, d)}. The bottom number stays ${d}!`
+          : `Same-size pieces, so just add the tops: ${a} + ${b} = ${a + b} pieces of size 1/${d} — ${F(a + b, d)}. The bottom number stays ${d}!` };
+    }
+    case "closest": {
+      // Fraction sense: which one FEELS closest to a landmark (0, 1/2 or 1)?
+      const target = pick(rng, [0, 0.5, 1]);
+      const targetName = target === 0 ? "0" : target === 1 ? "1" : "1/2";
+      let options = null, guard = 0;
+      while (guard++ < 500) {
+        const cand = shuffle(rng, [[1, 8], [1, 6], [1, 5], [1, 4], [1, 3], [2, 5], [3, 8], [5, 12],
+          [4, 9], [5, 9], [7, 12], [5, 8], [3, 5], [2, 3], [3, 4], [4, 5], [5, 6], [7, 8], [9, 10]]).slice(0, 4);
+        const dists = cand.map((c) => Math.abs(c[0] / c[1] - target)).sort((x, y) => x - y);
+        if (dists[1] - dists[0] < 0.04) continue; // winner must be clearly closest
+        options = cand; break;
+      }
+      if (!options) options = [[1, 8], [1, 3], [3, 4], [7, 8]];
+      const correct = options.reduce((best, c) =>
+        Math.abs(c[0] / c[1] - target) < Math.abs(best[0] / best[1] - target) ? c : best);
+      const choices = shuffle(rng, options);
+      return { type, skill: "Fraction sense", visual: null,
+        prompt: `Don't calculate — FEEL it! Which fraction is closest to ${targetName}?`,
+        choices, answerIndex: choices.findIndex((c) => c === correct), meta: { target },
+        why: `${F(...correct)} sits right next to ${targetName} on the number line — closer than the others. Picturing where a fraction lives is the fastest trick of all.` };
+    }
     default: throw new Error(`unknown question type ${type}`);
   }
 }
 
-/* 10-question exam. Weighted toward unit fractions, comparing and the
-   number line — the skills that need the most practice at this age. */
-const QUIZ_PLAN = ["shaded", "unitCompare", "numberLine", "compare", "unitCompare",
-  "numberLine", "equivalent", "word", "benchmark", "whole"];
+/* 15-question exam. The original skills (weighted toward unit fractions,
+   comparing and the number line) plus fraction-sense questions: estimation,
+   the missing-piece and butterfly tricks, simplifying, fractions of a
+   group, and adding same-denominator fractions. */
+const QUIZ_PLAN = ["shaded", "unitCompare", "numberLine", "compare", "numberLine",
+  "equivalent", "word", "benchmark", "whole", "missingPiece", "crossCompare",
+  "simplify", "fractionOfSet", "addFractions", "closest"];
 function generateQuiz(rng) {
   return shuffle(rng, QUIZ_PLAN).map((type) => makeQuestion(rng, type));
 }
@@ -170,7 +271,14 @@ const store = {
   load() { try { return JSON.parse(localStorage.getItem("fractionAdventure.v1")) || {}; } catch { return {}; } },
   save(s) { try { localStorage.setItem("fractionAdventure.v1", JSON.stringify(s)); } catch { /* private mode */ } },
 };
-const progress = Object.assign({ done: {}, stars: 0, bestQuiz: null }, store.load());
+const progress = Object.assign(
+  { done: {}, stars: 0, bestQuiz: null, bestExam: null, perfectGift: null }, store.load());
+const QUIZ_TOTAL = QUIZ_PLAN.length;
+function bestExamText() {
+  if (progress.bestExam) return `${progress.bestExam.score}/${progress.bestExam.total}`;
+  if (progress.bestQuiz !== null) return `${progress.bestQuiz}/10 (old quiz)`;
+  return null;
+}
 function awardStars(n) {
   progress.stars += n; store.save(progress);
   const bank = $("#starBank"); bank.textContent = `⭐ ${progress.stars}`;
@@ -274,6 +382,8 @@ function visualHTML(v) {
   if (v.kind === "pizza") return `<div class="stage"><div class="pizza-wrap">${pizzaSVG(v.n, v.d)}</div></div>`;
   if (v.kind === "bar") return `<div class="q-visual">${barHTML(v.n, v.d)}</div>`;
   if (v.kind === "numberLine") return `<div class="q-visual" style="padding-bottom:34px">${numberLineHTML(v.n, v.d)}</div>`;
+  if (v.kind === "counters") return `<div class="counters" role="img" aria-label="${v.total} stars">
+    ${Array.from({ length: v.total }, (_, i) => `<span class="${i < v.highlighted ? "on" : ""}">⭐</span>`).join("")}</div>`;
   if (v.kind === "twoBars") {
     const side = (fr, teal) => fr
       ? `<div class="compare-side">${fracHTML(fr[0], fr[1])}${barHTML(fr[0], fr[1], { teal, label: false })}</div>` : "";
@@ -297,6 +407,10 @@ const LESSONS = [
   { icon: "🪄", color: "c-grape", title: "Build & Match Fractions", blurb: "Build your own fractions, then see the magic trick: 1/2 = 2/4 = 3/6. Same amount, new name!" },
   { icon: "⚖️", color: "c-pink", title: "Which Is Bigger?", blurb: "Compare fractions like a detective — same bottom, same top, and the sneaky 1/2 trick." },
   { icon: "🎂", color: "c-blue", title: "Wholes & Sharing", blurb: "When all the parts are there, you have a whole. Plus real-life sharing problems to solve." },
+  { icon: "🎯", color: "c-coral", title: "Feel the Size", blurb: "Stop calculating — start FEELING. Is it near 0, near 1/2, or near 1? Estimation superpowers!" },
+  { icon: "🧠", color: "c-teal", title: "Fraction Tricks", blurb: "Three secret weapons: the missing piece, the double-the-top half test, and simplify-first." },
+  { icon: "🦋", color: "c-grape", title: "Tricky Comparisons", blurb: "2/13 vs 3/15 — your eyes can't tell! The butterfly trick (cross-multiplying) always can." },
+  { icon: "🍰", color: "c-pink", title: "Fraction Math & Groups", blurb: "Add and subtract pieces, and find fractions of a group — like 2/3 of 12 stars." },
 ];
 
 function mascot(text) {
@@ -688,7 +802,327 @@ const lessonRenderers = [
     });
     drawWhole(); newRound();
   },
+
+  /* 7 — Feel the size (benchmarks & estimation) */
+  function lesson7(root, complete) {
+    let round = 0, question = null;
+    const NEED = 4;
+    root.innerHTML = `
+      ${mascot(`Here's how fraction experts really think: they don't calculate first — they <strong>feel where a fraction lives</strong>. Every fraction between 0 and 1 is near a landmark: <strong>0</strong>, <strong>1/2</strong>, or <strong>1</strong>. Slide the flag and watch the landmarks!`)}
+      <div class="card">
+        <h2>🎯 Try it: slide the flag</h2>
+        <div class="feel-line">
+          <div class="feel-zone z0"></div><div class="feel-zone z1"></div><div class="feel-zone z2"></div>
+          <span class="feel-mark" style="left:0%">0</span>
+          <span class="feel-mark" style="left:50%">1/2</span>
+          <span class="feel-mark" style="left:100%">1</span>
+          <div class="feel-flag" id="feelFlag">🚩</div>
+        </div>
+        <input type="range" id="feelSlider" min="0" max="100" value="25" aria-label="Slide the flag along the number line">
+        <p class="big-text" style="text-align:center" id="feelReadout"></p>
+        <div class="chip-row" id="feelChips">
+          ${[[1, 8], [1, 3], [4, 9], [5, 8], [7, 8]].map(([n, d]) =>
+            `<button type="button" class="chip" data-n="${n}" data-d="${d}">where does ${n}/${d} live?</button>`).join("")}
+        </div>
+      </div>
+      <div class="card">
+        <h2>⭐ Your mission: feel it, don't calculate</h2>
+        <p class="big-text">Which fraction is closest to the landmark? <span id="roundInfo"></span></p>
+        <div id="missionBox"></div>
+        <div id="fb"></div>
+      </div>`;
+    const slider = $("#feelSlider", root);
+    const drawFeel = () => {
+      const v = +slider.value;
+      $("#feelFlag", root).style.left = `${v}%`;
+      const zone = v < 25 ? "near <strong>0</strong> — a tiny piece 🌱"
+        : v < 75 ? "near <strong>1/2</strong> — about half 🌗"
+        : "near <strong>1</strong> — almost the whole thing 🌕";
+      $("#feelReadout", root).innerHTML = `The flag is ${zone}`;
+    };
+    slider.addEventListener("input", drawFeel);
+    $("#feelChips", root).addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-n]"); if (!chip) return;
+      const n = +chip.dataset.n, d = +chip.dataset.d;
+      slider.value = Math.round((n / d) * 100);
+      drawFeel(); beep(500 + n * 60, .09);
+      $("#feelReadout", root).innerHTML =
+        `${fracHTML(n, d)} lives here — ${n / d < 0.25 ? "near <strong>0</strong>" : n / d < 0.75 ? "near <strong>1/2</strong>" : "near <strong>1</strong>"}. ` +
+        (n * 2 === d ? "Exactly half!" : n * 2 < d ? `Double the top (${n}×2=${n * 2}) is less than the bottom (${d}), so it's less than 1/2.`
+          : `Double the top (${n}×2=${n * 2}) beats the bottom (${d}), so it's more than 1/2.`);
+    });
+    const newRound = () => {
+      question = makeQuestion(rng, "closest");
+      $("#roundInfo", root).textContent = `(${round} of ${NEED} done)`;
+      $("#missionBox", root).innerHTML = `
+        <p class="q-text">${question.prompt}</p>
+        <div class="choices">${question.choices.map((c, i) =>
+          `<button type="button" class="choice" data-i="${i}">${choiceLabel(c)}</button>`).join("")}</div>`;
+    };
+    $("#missionBox", root).addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-i]"); if (!btn || btn.disabled) return;
+      if (+btn.dataset.i === question.answerIndex) {
+        btn.classList.add("right"); round++;
+        $$("#missionBox .choice", root).forEach((b) => { b.disabled = true; });
+        if (round >= NEED) {
+          $("#roundInfo", root).textContent = `(${NEED} of ${NEED} done)`;
+          setFeedback(root, "good", "🏆 Fraction feeler!", `${question.why} You can now sense a fraction's size at a glance.`);
+          complete();
+        } else {
+          setFeedback(root, "good", "✅ Spot on!", `${question.why} Next landmark…`);
+          setTimeout(() => { $("#fb", root).innerHTML = ""; newRound(); }, 2100);
+        }
+      } else {
+        btn.classList.add("wrong");
+        setFeedback(root, "try", "🎯 Picture the number line", "Imagine each fraction as a flag between 0 and 1. Which flag lands nearest the landmark?");
+        setTimeout(() => btn.classList.remove("wrong"), 900);
+      }
+    });
+    drawFeel(); newRound();
+  },
+
+  /* 8 — Fraction tricks */
+  function lesson8(root, complete) {
+    let round = 0, question = null;
+    const NEED = 4;
+    root.innerHTML = `
+      ${mascot(`Time for secret weapons 🧠. <strong>Trick 1 — the missing piece:</strong> 5/6 and 7/8 are both one piece away from a whole. Whoever is missing the <em>smaller</em> piece is closer to 1… and bigger!`)}
+      <div class="card">
+        <h2>🧩 Trick 1: look at what's missing</h2>
+        ${visualHTML({ kind: "twoBars", a: [5, 6], b: [7, 8] })}
+        <p class="big-text" style="text-align:center">5/6 is missing <strong>1/6</strong>. 7/8 is missing <strong>1/8</strong>.
+        1/8 is smaller, so 7/8 is closer to 1: <span class="hl">7/8 &gt; 5/6</span></p>
+      </div>
+      <div class="card">
+        <h2>🌗 Trick 2: the half test</h2>
+        <p class="big-text">More or less than 1/2? <strong>Double the top number.</strong> If it beats the bottom, the fraction beats 1/2. Tap one:</p>
+        <div class="chip-row" id="halfChips">
+          ${[[5, 9], [3, 8], [7, 12], [4, 10]].map(([n, d]) =>
+            `<button type="button" class="chip" data-n="${n}" data-d="${d}">${n}/${d}</button>`).join("")}
+        </div>
+        <p class="big-text" style="text-align:center" id="halfReadout">Pick a fraction to test it!</p>
+      </div>
+      <div class="card">
+        <h2>✂️ Trick 3: simplify first</h2>
+        <p class="big-text">Big scary numbers often hide a friendly fraction. Divide top and bottom by the same number:</p>
+        <div style="display:grid;grid-template-columns:80px 1fr;gap:14px;align-items:center;margin:10px 0">
+          <div style="text-align:center">${fracHTML(6, 10)}</div>${barHTML(6, 10, { label: false })}</div>
+        <div style="display:grid;grid-template-columns:80px 1fr;gap:14px;align-items:center;margin:10px 0">
+          <div style="text-align:center">${fracHTML(3, 5)}</div>${barHTML(3, 5, { label: false, teal: true })}</div>
+        <p class="big-text" style="text-align:center">6/10 ÷ 2 = <span class="hl">3/5</span> — same bar, friendlier name.</p>
+      </div>
+      <div class="card">
+        <h2>⭐ Your mission: use the tricks</h2>
+        <p class="big-text"><span id="roundInfo"></span></p>
+        <div id="missionBox"></div>
+        <div id="fb"></div>
+      </div>`;
+    $("#halfChips", root).addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-n]"); if (!chip) return;
+      const n = +chip.dataset.n, d = +chip.dataset.d;
+      $$("#halfChips .chip", root).forEach((c) => c.classList.toggle("selected", c === chip));
+      $("#halfReadout", root).innerHTML = n * 2 > d
+        ? `${n} × 2 = ${n * 2}, which beats ${d} → ${fracHTML(n, d)} is <strong>more than 1/2</strong> 🎉`
+        : n * 2 < d
+          ? `${n} × 2 = ${n * 2}, which is less than ${d} → ${fracHTML(n, d)} is <strong>less than 1/2</strong>`
+          : `${n} × 2 = ${d} exactly → ${fracHTML(n, d)} is <strong>exactly 1/2</strong>`;
+      beep(640, .08);
+    });
+    const newRound = () => {
+      question = makeQuestion(rng, pick(rng, ["missingPiece", "simplify", "benchmark"]));
+      $("#roundInfo", root).textContent = `(${round} of ${NEED} done)`;
+      $("#missionBox", root).innerHTML = `
+        <p class="q-text">${question.prompt}</p>${visualHTML(question.visual)}
+        <div class="choices">${question.choices.map((c, i) =>
+          `<button type="button" class="choice" data-i="${i}">${choiceLabel(c)}</button>`).join("")}</div>`;
+    };
+    $("#missionBox", root).addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-i]"); if (!btn || btn.disabled) return;
+      if (+btn.dataset.i === question.answerIndex) {
+        btn.classList.add("right"); round++;
+        $$("#missionBox .choice", root).forEach((b) => { b.disabled = true; });
+        if (round >= NEED) {
+          $("#roundInfo", root).textContent = `(${NEED} of ${NEED} done)`;
+          setFeedback(root, "good", "🏆 Trick master!", `${question.why} Three secret weapons, all yours.`);
+          complete();
+        } else {
+          setFeedback(root, "good", "✅ Trick worked!", `${question.why} Next…`);
+          setTimeout(() => { $("#fb", root).innerHTML = ""; newRound(); }, 2300);
+        }
+      } else {
+        btn.classList.add("wrong");
+        setFeedback(root, "try", "🧠 Which trick fits?", "Missing one piece from a whole? Use Trick 1. Comparing to 1/2? Double the top. Big numbers? Simplify first!");
+        setTimeout(() => btn.classList.remove("wrong"), 900);
+      }
+    });
+    newRound();
+  },
+  /* 9 — Tricky comparisons (butterfly / cross-multiply) */
+  function lesson9(root, complete) {
+    let round = 0, current = null, step = 0;
+    const NEED = 3;
+    const steps = [
+      `The bars look almost the same — your eyes can't be trusted here! 👀`,
+      `Draw butterfly wings: multiply diagonally. <strong>2 × 15 = 30</strong> on the left…`,
+      `…and <strong>3 × 13 = 39</strong> on the right. 39 beats 30!`,
+      `So <span class="hl">3/15 &gt; 2/13</span>. Why it works: it's secretly comparing 30/195 and 39/195 — same-size pieces, more pieces wins. The butterfly just skips writing the 195. 🦋`,
+    ];
+    root.innerHTML = `
+      ${mascot(`Some fractions are <em>so</em> close that looking doesn't work — like <strong>2/13 vs 3/15</strong>. For those, meet the <strong>butterfly trick</strong>: multiply diagonally (cross-multiply) and compare the two answers.`)}
+      <div class="card">
+        <h2>🦋 Watch the butterfly</h2>
+        ${visualHTML({ kind: "twoBars", a: [2, 13], b: [3, 15] })}
+        <div class="butterfly" id="butterflyBox">
+          <span class="bf-frac">${fracHTML(2, 13)}</span>
+          <span class="bf-wings" aria-hidden="true">🦋</span>
+          <span class="bf-frac">${fracHTML(3, 15)}</span>
+        </div>
+        <p class="big-text" style="text-align:center;min-height:3.2em" id="stepText">${steps[0]}</p>
+        <div class="btn-row" style="justify-content:center">
+          <button type="button" class="btn grape" id="stepBtn">Next step ➜</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>⭐ Your mission: butterfly battles</h2>
+        <p class="big-text">These are too close to eyeball — cross-multiply! <span id="roundInfo"></span></p>
+        <div id="missionBox"></div>
+        <div class="sign-row" id="signRow">
+          ${["<", "=", ">"].map((s) => `<button type="button" class="sign-btn" data-sign="${s}" aria-label="sign ${s}">${s}</button>`).join("")}
+        </div>
+        <div id="fb"></div>
+      </div>`;
+    $("#stepBtn", root).addEventListener("click", () => {
+      step = (step + 1) % steps.length;
+      $("#stepText", root).innerHTML = steps[step];
+      $("#butterflyBox", root).classList.toggle("flap", step > 0);
+      $("#stepBtn", root).textContent = step === steps.length - 1 ? "Watch again ↺" : "Next step ➜";
+      beep(560 + step * 90, .09);
+    });
+    const newRound = () => {
+      current = makeQuestion(rng, "crossCompare");
+      current.sign = current.choices[current.answerIndex];
+      $("#roundInfo", root).textContent = `(${round} of ${NEED} done)`;
+      $("#missionBox", root).innerHTML = `
+        <p class="q-text" style="text-align:center">${fracHTML(...current.meta.a)} &nbsp;___&nbsp; ${fracHTML(...current.meta.b)}</p>
+        ${visualHTML(current.visual)}`;
+      $$("#signRow .sign-btn", root).forEach((b) => { b.classList.remove("right", "wrong"); b.disabled = false; });
+    };
+    $("#signRow", root).addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-sign]"); if (!btn || btn.disabled) return;
+      if (btn.dataset.sign === current.sign) {
+        btn.classList.add("right"); round++;
+        $$("#signRow .sign-btn", root).forEach((b) => { b.disabled = true; });
+        if (round >= NEED) {
+          $("#roundInfo", root).textContent = `(${NEED} of ${NEED} done)`;
+          setFeedback(root, "good", "🏆 Butterfly champion!", `${current.why} No fraction pair is too sneaky for you now.`);
+          complete();
+        } else {
+          setFeedback(root, "good", "✅ The butterfly never lies!", `${current.why} Next battle…`);
+          setTimeout(() => { $("#fb", root).innerHTML = ""; newRound(); }, 2600);
+        }
+      } else {
+        btn.classList.add("wrong");
+        const { a, b } = current.meta;
+        setFeedback(root, "try", "🦋 Cross-multiply first",
+          `Work out ${a[0]} × ${b[1]} and ${b[0]} × ${a[1]}. The bigger answer belongs to the bigger fraction!`);
+        setTimeout(() => btn.classList.remove("wrong"), 900);
+      }
+    });
+    newRound();
+  },
+
+  /* 10 — Fraction math & groups */
+  function lesson10(root, complete) {
+    let round = 0, question = null;
+    const NEED = 4;
+    root.innerHTML = `
+      ${mascot(`Fractions can DO things! <strong>2/3 of 12 stars</strong> means: split 12 into 3 equal groups, then take 2 groups. And adding pieces is easy when they're the same size — just count them.`)}
+      <div class="card">
+        <h2>⭐ Try it: fractions of a group</h2>
+        <div class="chip-row" id="groupChips">
+          ${[[1, 2], [2, 3], [3, 4], [1, 6]].map(([n, d]) =>
+            `<button type="button" class="chip" data-n="${n}" data-d="${d}">${n}/${d} of 12</button>`).join("")}
+        </div>
+        <div id="groupBox"></div>
+        <p class="big-text" style="text-align:center" id="groupReadout">Tap one!</p>
+      </div>
+      <div class="card">
+        <h2>🍰 Adding pieces</h2>
+        <p class="big-text" style="text-align:center">${fracHTML(2, 8)} + ${fracHTML(3, 8)} = ${fracHTML(5, 8)}</p>
+        ${barHTML(2, 8, { label: false })}
+        <div style="height:10px"></div>
+        ${barHTML(3, 8, { label: false, teal: true })}
+        <div style="height:10px"></div>
+        ${barHTML(5, 8, { label: false })}
+        <p class="big-text" style="text-align:center">Same-size pieces: add the tops (2 + 3 = 5), keep the bottom. The pieces don't change size just because you counted more of them!</p>
+      </div>
+      <div class="card">
+        <h2>⭐ Your mission</h2>
+        <p class="big-text"><span id="roundInfo"></span></p>
+        <div id="missionBox"></div>
+        <div id="fb"></div>
+      </div>`;
+    $("#groupChips", root).addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-n]"); if (!chip) return;
+      const n = +chip.dataset.n, d = +chip.dataset.d, total = 12;
+      const group = total / d, answer = n * group;
+      $$("#groupChips .chip", root).forEach((c) => c.classList.toggle("selected", c === chip));
+      $("#groupBox", root).innerHTML = visualHTML({ kind: "counters", total, highlighted: answer });
+      $("#groupReadout", root).innerHTML =
+        `Split 12 into ${d} groups of ${group}. Take ${n} group${n === 1 ? "" : "s"} → <span class="hl">${fracHTML(n, d)} of 12 = ${answer}</span>`;
+      beep(660, .08);
+    });
+    const newRound = () => {
+      question = makeQuestion(rng, pick(rng, ["fractionOfSet", "addFractions", "fractionOfSet", "addFractions"]));
+      $("#roundInfo", root).textContent = `(${round} of ${NEED} done)`;
+      $("#missionBox", root).innerHTML = `
+        <p class="q-text">${question.prompt}</p>${visualHTML(question.visual)}
+        <div class="choices">${question.choices.map((c, i) =>
+          `<button type="button" class="choice" data-i="${i}">${choiceLabel(c)}</button>`).join("")}</div>`;
+    };
+    $("#missionBox", root).addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-i]"); if (!btn || btn.disabled) return;
+      if (+btn.dataset.i === question.answerIndex) {
+        btn.classList.add("right"); round++;
+        $$("#missionBox .choice", root).forEach((b) => { b.disabled = true; });
+        if (round >= NEED) {
+          $("#roundInfo", root).textContent = `(${NEED} of ${NEED} done)`;
+          setFeedback(root, "good", "🏆 Fraction mathematician!", `${question.why} You finished every mission — the Exam Quiz now has 15 questions and a mystery gift for a perfect score! 🎁`);
+          complete();
+        } else {
+          setFeedback(root, "good", "✅ Exactly!", `${question.why} Next…`);
+          setTimeout(() => { $("#fb", root).innerHTML = ""; newRound(); }, 2300);
+        }
+      } else {
+        btn.classList.add("wrong");
+        setFeedback(root, "try", "🤔 Split first, then take",
+          question.type === "fractionOfSet"
+            ? "First split the group into equal parts (divide by the bottom number), then take the number of parts on top."
+            : "The pieces are the same size — only the top numbers change. The bottom stays put!");
+        setTimeout(() => btn.classList.remove("wrong"), 900);
+      }
+    });
+    newRound();
+  },
 ];
+
+/* Animated perfect-score gift, shown on the dashboard (map) once earned. */
+function giftHTML(id = "giftBanner") {
+  if (!progress.perfectGift) return "";
+  const times = progress.perfectGift.count || 1;
+  return `<button type="button" class="gift-banner" id="${id}"
+      aria-label="Perfect score gift. Tap for confetti.">
+    <span class="gift-rays" aria-hidden="true"></span>
+    <span class="gift-sparkle s1" aria-hidden="true">✨</span>
+    <span class="gift-sparkle s2" aria-hidden="true">⭐</span>
+    <span class="gift-sparkle s3" aria-hidden="true">✨</span>
+    <span class="gift-sparkle s4" aria-hidden="true">💫</span>
+    <span class="gift-emoji" aria-hidden="true">🎁</span>
+    <span class="gift-text"><strong>Perfect Score Gift! 🏆</strong>
+      <small>You answered every exam question right${times > 1 ? ` — ${times} times!` : ""} Tap for confetti 🎉</small></span>
+    <span class="gift-trophy" aria-hidden="true">👑</span>
+  </button>`;
+}
 
 /* ---------------- map & lesson shell ---------------- */
 function showMap() {
@@ -696,9 +1130,10 @@ function showMap() {
   app.innerHTML = `
     <section class="hero">
       <h1>Your <span class="rainbow">Fraction Adventure</span> 🗺️</h1>
-      <p>Six missions, from pizza slices to the number line — then a real exam-style quiz.
+      <p>Ten missions, from pizza slices to fraction tricks — then a real exam-style quiz.
       ${doneCount ? `You've finished <strong>${doneCount} of ${LESSONS.length}</strong> missions. Keep going!` : "Start with Mission 1, or jump anywhere you like."}</p>
     </section>
+    ${giftHTML()}
     <section class="map">
       ${LESSONS.map((l, i) => `
         <button type="button" class="level-card ${l.color}" data-lesson="${i}" style="animation-delay:${i * 0.07}s">
@@ -708,15 +1143,18 @@ function showMap() {
         </button>`).join("")}
       <button type="button" class="level-card quiz-card" data-quiz="1" style="animation-delay:.45s">
         <span class="num" style="background:var(--sun);color:var(--ink)">🎓</span>
-        ${progress.bestQuiz !== null ? `<span class="done-badge" title="Best score">🏅 ${progress.bestQuiz}/10</span>` : ""}
+        ${bestExamText() ? `<span class="done-badge" title="Best score">🏅 ${bestExamText()}</span>` : ""}
         <span class="icon">📝</span><h2>Exam Quiz</h2>
-        <p>10 random questions, just like a real test — no hints until the end. New questions every time!</p>
+        <p>${QUIZ_TOTAL} random questions, just like a real test — no hints until the end. New questions every time!
+        ${progress.perfectGift ? "Your perfect-score gift is on the dashboard above 🎁" : `Get all ${QUIZ_TOTAL} right to unlock a mystery gift 🎁`}</p>
       </button>
     </section>`;
+  app.removeEventListener("click", mapClick);
   app.addEventListener("click", mapClick);
   scrollTop();
 }
 function mapClick(e) {
+  if (e.target.closest("#giftBanner")) { confetti(120); soundGood(); return; }
   const lesson = e.target.closest("[data-lesson]");
   const quiz = e.target.closest("[data-quiz]");
   if (lesson) { app.removeEventListener("click", mapClick); showLesson(+lesson.dataset.lesson); }
@@ -758,7 +1196,9 @@ function showLesson(idx) {
 const SKILL_TO_LESSON = {
   "Parts of a whole": 0, "Unit fractions": 1, "Number line": 2,
   "Equivalent fractions": 3, "Comparing fractions": 4, "Comparing to 1/2": 4,
-  "Fractions and wholes": 5, "Word problems": 5,
+  "Fractions and wholes": 5, "Word problems": 5, "Fraction sense": 6,
+  "Missing-piece trick": 7, "Simplifying": 7, "Butterfly trick": 8,
+  "Fraction of a group": 9, "Adding fractions": 9,
 };
 let quiz = null;
 
@@ -770,8 +1210,8 @@ function showQuizIntro() {
         <h1>🎓 Exam Quiz</h1>
       </div>
       <div class="card">
-        ${mascot(`This is like a <strong>real test</strong>: <strong>10 questions</strong>, picked at random. No hints while you work — but you can go back and change answers before you finish. At the end I'll show you every answer and explain it. Take your time and think like a detective 🔍`)}
-        ${progress.bestQuiz !== null ? `<p class="big-text" style="text-align:center">Your best score so far: <strong>${progress.bestQuiz}/10</strong> 🏅 Can you beat it?</p>` : ""}
+        ${mascot(`This is like a <strong>real test</strong>: <strong>${QUIZ_TOTAL} questions</strong>, picked at random — including fraction-sense, trick and butterfly questions. No hints while you work, but you can go back and change answers before you finish. At the end I'll explain every answer. And if you get <strong>every single one right</strong>… there's a mystery gift 🎁`)}
+        ${bestExamText() ? `<p class="big-text" style="text-align:center">Your best score so far: <strong>${bestExamText()}</strong> 🏅 Can you beat it?</p>` : ""}
         <div class="btn-row" style="justify-content:center">
           <button type="button" class="btn grape" id="startBtn" style="font-size:1.35rem;padding:18px 42px">Start the quiz 🚀</button>
         </div>
@@ -783,7 +1223,7 @@ function showQuizIntro() {
 }
 
 function startQuiz() {
-  quiz = { questions: generateQuiz(rng), answers: Array(10).fill(null), current: 0, startedAt: Date.now(), timerId: null };
+  quiz = { questions: generateQuiz(rng), answers: Array(QUIZ_TOTAL).fill(null), current: 0, startedAt: Date.now(), timerId: null };
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
@@ -808,7 +1248,7 @@ function startQuiz() {
     </section>`;
   $("#quitBtn").addEventListener("click", () => { stopTimer(); showMap(); });
   $("#prevBtn").addEventListener("click", () => { if (quiz.current > 0) { quiz.current--; drawQuestion(); } });
-  $("#nextBtn").addEventListener("click", () => { if (quiz.current < 9) { quiz.current++; drawQuestion(); } });
+  $("#nextBtn").addEventListener("click", () => { if (quiz.current < QUIZ_TOTAL - 1) { quiz.current++; drawQuestion(); } });
   $("#submitBtn").addEventListener("click", trySubmit);
   quiz.timerId = setInterval(() => {
     const s = Math.floor((Date.now() - quiz.startedAt) / 1000);
@@ -821,8 +1261,8 @@ const stopTimer = () => { if (quiz && quiz.timerId) clearInterval(quiz.timerId);
 function drawQuestion() {
   const q = quiz.questions[quiz.current];
   const answered = quiz.answers.filter((a) => a !== null).length;
-  $("#qCounter").textContent = `Question ${quiz.current + 1} of 10`;
-  $("#progressFill").style.width = `${(answered / 10) * 100}%`;
+  $("#qCounter").textContent = `Question ${quiz.current + 1} of ${QUIZ_TOTAL}`;
+  $("#progressFill").style.width = `${(answered / QUIZ_TOTAL) * 100}%`;
   $("#qDots").innerHTML = quiz.questions.map((_, i) =>
     `<button type="button" class="q-dot${i === quiz.current ? " current" : ""}${quiz.answers[i] !== null ? " answered" : ""}"
       data-q="${i}" aria-label="Go to question ${i + 1}${quiz.answers[i] !== null ? ", answered" : ""}">${i + 1}</button>`).join("");
@@ -833,7 +1273,7 @@ function drawQuestion() {
       ${q.choices.map((c, i) => `<button type="button" class="choice${quiz.answers[quiz.current] === i ? " selected" : ""}" data-i="${i}">${choiceLabel(c)}</button>`).join("")}
     </div>`;
   $("#prevBtn").disabled = quiz.current === 0;
-  $("#nextBtn").disabled = quiz.current === 9;
+  $("#nextBtn").disabled = quiz.current === QUIZ_TOTAL - 1;
   $("#submitWarn").innerHTML = "";
   $$("#qDots .q-dot").forEach((dot) => dot.addEventListener("click", () => { quiz.current = +dot.dataset.q; drawQuestion(); }));
   $$("#qChoices .choice").forEach((btn) => btn.addEventListener("click", () => {
@@ -842,7 +1282,7 @@ function drawQuestion() {
     beep(620, .07);
     drawQuestion();
     // gentle auto-advance, like turning a test page — only if still on that question
-    if (answeredAt < 9) setTimeout(() => {
+    if (answeredAt < QUIZ_TOTAL - 1) setTimeout(() => {
       if (quiz && quiz.current === answeredAt && $("#qChoices")) { quiz.current++; drawQuestion(); }
     }, 350);
   }));
@@ -864,15 +1304,27 @@ function trySubmit() {
 function finishQuiz() {
   stopTimer();
   const seconds = Math.round((Date.now() - quiz.startedAt) / 1000);
+  const total = quiz.questions.length;
   const score = quiz.questions.filter((q, i) => quiz.answers[i] === q.answerIndex).length;
-  if (progress.bestQuiz === null || score > progress.bestQuiz) { progress.bestQuiz = score; store.save(progress); }
-  awardStars(score);
-  if (score >= 7) { confetti(140); soundGood(); }
-  const stars = score >= 9 ? "⭐⭐⭐" : score >= 7 ? "⭐⭐" : score >= 5 ? "⭐" : "🌱";
-  const cheer = score === 10 ? "PERFECT SCORE! Fraction champion! 🏆"
-    : score >= 8 ? "Amazing work, fraction detective! 🎉"
-    : score >= 6 ? "Great job! A little more practice and you'll be unstoppable 💪"
-    : score >= 4 ? "Good effort! Look at the explanations below — that's where the learning happens 🌱"
+  const perfect = score === total;
+  if (!progress.bestExam || score > progress.bestExam.score) {
+    progress.bestExam = { score, total };
+  }
+  if (perfect) {
+    progress.perfectGift = {
+      count: (progress.perfectGift && progress.perfectGift.count || 0) + 1,
+      total, at: new Date().toISOString(),
+    };
+  }
+  store.save(progress);
+  awardStars(score + (perfect ? 10 : 0)); // perfect score earns bonus stars
+  if (perfect) { confetti(220); soundGood(); setTimeout(() => confetti(140), 700); }
+  else if (score / total >= 0.7) { confetti(140); soundGood(); }
+  const stars = score / total >= 0.9 ? "⭐⭐⭐" : score / total >= 0.7 ? "⭐⭐" : score / total >= 0.45 ? "⭐" : "🌱";
+  const cheer = perfect ? "PERFECT SCORE! Every single question! You unlocked the mystery gift! 🎁👑"
+    : score / total >= 0.8 ? "Amazing work, fraction detective! 🎉"
+    : score / total >= 0.6 ? "Great job! A little more practice and you'll be unstoppable 💪"
+    : score / total >= 0.4 ? "Good effort! Look at the explanations below — that's where the learning happens 🌱"
     : "Every expert started somewhere. Read the explanations, replay a mission, and try again — you've got this! 🦊";
   const missedSkills = [...new Set(quiz.questions
     .filter((q, i) => quiz.answers[i] !== q.answerIndex).map((q) => q.skill))];
@@ -884,11 +1336,12 @@ function finishQuiz() {
       </div>
       <div class="card">
         <div class="score-hero">
-          <span class="trophy">${score >= 7 ? "🏆" : score >= 4 ? "🎖️" : "🌱"}</span>
+          <span class="trophy">${perfect ? "👑" : score / total >= 0.7 ? "🏆" : score / total >= 0.4 ? "🎖️" : "🌱"}</span>
           <div class="score-stars">${stars}</div>
-          <h2>${score} out of 10</h2>
+          <h2>${score} out of ${total}</h2>
           <p class="big-text">${cheer}</p>
-          <p>⏱ Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Best score: ${progress.bestQuiz}/10</p>
+          ${perfect ? giftHTML("giftResults") : ""}
+          <p>⏱ Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Best score: ${bestExamText()}</p>
         </div>
         ${missedSkills.length ? `<p class="big-text" style="text-align:center">Want to get stronger? Replay:
           ${missedSkills.map((s) => `<button type="button" class="chip" data-practice="${SKILL_TO_LESSON[s]}">${LESSONS[SKILL_TO_LESSON[s]].icon} ${s}</button>`).join(" ")}</p>` : ""}
@@ -913,6 +1366,8 @@ function finishQuiz() {
   $("#backBtn").addEventListener("click", showMap);
   $("#mapBtn").addEventListener("click", showMap);
   $("#againBtn").addEventListener("click", startQuiz);
+  const giftBtn = $("#giftResults");
+  if (giftBtn) giftBtn.addEventListener("click", () => { confetti(160); soundGood(); });
   $$("[data-practice]").forEach((b) => b.addEventListener("click", () => showLesson(+b.dataset.practice)));
   scrollTop();
 }
