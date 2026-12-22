@@ -287,9 +287,39 @@ function makeChoices(rng, correct, distractors) {
     if (ds.length >= 3) break;
     if (!seen.has(key(d))) { seen.add(key(d)); ds.push(d); }
   }
-  let guard = 0;
-  while (ds.length < 3 && guard++ < 100) {
-    const d = typeof correct === "number" ? correct + guard * (guard % 2 ? 1 : -1) : `${correct} (${guard})`;
+  // Fallback distractors must still look like real answers: vary the
+  // first number in the correct answer (keeping units/format), swap a
+  // comparison word, or change a number word. Never emit placeholders.
+  const variants = [];
+  if (typeof correct === "number") {
+    variants.push(correct + 1, correct - 1, correct + 2, correct + 10, correct - 2);
+  } else if (typeof correct === "string") {
+    const numMatch = correct.match(/\d[\d,]*/);
+    if (numMatch) {
+      const base = +numMatch[0].replace(/,/g, "");
+      const hadComma = numMatch[0].includes(",");
+      for (const delta of [1, -1, 2, 10, -2, 100, -10]) {
+        const v = base + delta;
+        if (v < 0) continue;
+        variants.push(correct.replace(numMatch[0], hadComma ? commas(v) : String(v)));
+      }
+    }
+    const swaps = [[">", "<"], ["<", ">"], ["true", "false"], ["false", "true"],
+      ["greater", "less"], ["less", "greater"], ["more", "fewer"], ["fewer", "more"]];
+    for (const [a, b] of swaps) if (correct.includes(a)) variants.push(correct.replace(a, b));
+    const wordNums = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+    for (const w of wordNums) {
+      if (new RegExp(`\\b${w}\\b`).test(correct)) {
+        for (const other of wordNums) {
+          if (other !== w) variants.push(correct.replace(new RegExp(`\\b${w}\\b`), other));
+        }
+        break;
+      }
+    }
+    variants.push("None of these");
+  }
+  for (const d of variants) {
+    if (ds.length >= 3) break;
     if (!seen.has(key(d))) { seen.add(key(d)); ds.push(d); }
   }
   const choices = shuffle(rng, [correct, ...ds]);
@@ -411,7 +441,7 @@ function makeHardFractionQuestion(rng, type, difficulty, FQ, name) {
       const word = `${NUM_WORDS[whole]} and ${NUM_WORDS[n]}-${DENOM_WORDS[d][n === 1 ? 0 : 1]}`;
       const total = whole * d + n;
       const { choices, answerIndex } = makeChoices(rng, word, [
-        `${NUM_WORDS[total]}-${DENOM_WORDS[d][1]}`,
+        `${NUM_WORDS[Math.min(total, 12)]}-${DENOM_WORDS[d][1]}`,
         `${NUM_WORDS[whole]} and ${NUM_WORDS[n]}-${DENOM_WORDS[d === 12 ? 10 : FAST_DENOMS[FAST_DENOMS.indexOf(d) + 1]][1]}`,
         `${NUM_WORDS[n]} and ${NUM_WORDS[whole]}-${DENOM_WORDS[d][1]}`]);
       return FQ({ type, benchmark: "MA.3.FR.1.3", skill: "Fraction word form",
@@ -967,8 +997,8 @@ function makeHardOtherQuestion(rng, type, difficulty, FQ, name) {
       const left = q, right = c * 2;
       const isTrue = left === right;
       const part = (label, value, distractors) => {
-        const opts = shuffle(rng, [String(value), ...distractors.map(String)]);
-        return { prompt: label, choices: opts, answerIndex: opts.indexOf(String(value)) };
+        const { choices, answerIndex } = makeChoices(rng, String(value), distractors.map(String));
+        return { prompt: label, choices, answerIndex };
       };
       return FQ({ type, format: "twoPart", category: MUL, benchmark: "MA.3.AR.2.2",
         skill: "True equations", meta: { b, q, c },
@@ -1070,12 +1100,20 @@ function makeHardOtherQuestion(rng, type, difficulty, FQ, name) {
     case "dataChart": {
       const labels = ["Daisies", "Tulips", "Roses", "Lilies"];
       const values = labels.map(() => randInt(rng, 4, 18));
-      const wrong1 = [...values]; wrong1[0] += 3;
-      const wrong2 = [...values].reverse();
-      const wrong3 = values.map((v) => v + 2);
+      const candidates = [
+        [...values].reverse(),
+        values.map((v, i) => (i === 0 ? v + 3 : v)),
+        values.map((v) => v + 2),
+        [values[1], values[0], values[3], values[2]],
+        values.map((v, i) => (i === 3 ? Math.max(1, v - 3) : v)),
+        values.map((v, i) => (i === 1 ? v + 4 : v)),
+      ];
+      const wrongs = uniqueBy(
+        candidates.filter((c) => JSON.stringify(c) !== JSON.stringify(values)),
+        (c) => JSON.stringify(c)).slice(0, 3);
       const options = shuffle(rng, [
-        { values, true: true }, { values: wrong1, true: false },
-        { values: wrong2, true: false }, { values: wrong3, true: false },
+        { values, true: true },
+        ...wrongs.map((v) => ({ values: v, true: false })),
       ]);
       return FQ({ type, category: GEO, benchmark: "MA.3.DP.1.2", skill: "Reading graphs",
         visual: { kind: "dataTable", labels, values },
@@ -1568,13 +1606,40 @@ function studentAnswerText(q, a) {
   }
 }
 
+/* For select-all / matching / multi-part items, explain partial success:
+   FAST gives no partial credit for multiselect or table-match items, but
+   the review should say exactly what was missed or extra. */
+function answerFeedback(q, a) {
+  if (isCorrectAnswer(q, a)) return { status: "correct", missed: [], extra: [] };
+  if (q.format === "multi" && Array.isArray(a)) {
+    const missed = q.answerIndices.filter((i) => !a.includes(i))
+      .map((i) => choiceText(q.choices[i]));
+    const extra = a.filter((i) => !q.answerIndices.includes(i))
+      .map((i) => choiceText(q.choices[i]));
+    const found = q.answerIndices.length - missed.length;
+    return { status: found > 0 ? "partial" : "wrong", missed, extra,
+      found, needed: q.answerIndices.length };
+  }
+  if (q.format === "matching" && Array.isArray(a)) {
+    const found = q.rows.filter((r, i) => a[i] === r.answer).length;
+    return { status: found > 0 ? "partial" : "wrong", missed: [], extra: [],
+      found, needed: q.rows.length };
+  }
+  if (q.format === "twoPart" && Array.isArray(a)) {
+    const found = q.parts.filter((part, i) => a[i] === part.answerIndex).length;
+    return { status: found > 0 ? "partial" : "wrong", missed: [], extra: [],
+      found, needed: q.parts.length };
+  }
+  return { status: "wrong", missed: [], extra: [] };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { DENOMS, FAST_DENOMS, gcd, simplify, sameValue, makeRng, fractionChoices,
     makeQuestion, makeFastFractionQuestion, makeFastOtherQuestion, makeFastQuestion,
     examSlots, difficultyForTheta, updateAbility, estimateScaleScore, levelForScore,
     percentileForScore, DIFFICULTY_SCORES, generateQuiz, generateFullMock,
     QUIZ_PLAN, FAST_FRACTION_PLAN, isAnswered, isCorrectAnswer,
-    correctAnswerText, studentAnswerText };
+    correctAnswerText, studentAnswerText, answerFeedback };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -2742,7 +2807,7 @@ function questionBodyHTML(q, answer) {
     case "multi":
       return `${head}<div class="choices exam-choices" id="qChoices">
         ${q.choices.map((c, i) => examChoiceHTML(c, i, Array.isArray(answer) && answer.includes(i), true)).join("")}</div>
-        <p class="exam-hint">Select all that apply.</p>`;
+        <p class="exam-hint">Select ALL that apply — there is more than one correct choice, and you need every one of them for the point.</p>`;
     case "dropdown":
       return `${head}<div class="dropdown-row"><select id="qDropdown" class="exam-select" aria-label="Select your answer">
         <option value="">Select…</option>
@@ -3202,12 +3267,19 @@ function finishQuiz() {
         <h2>🔍 Review every question</h2>
         ${quiz.questions.map((q, i) => {
           const ok = isCorrectAnswer(q, quiz.answers[i]);
-          return `<div class="review-item ${ok ? "ok" : "miss"}">
-            <div class="r-q">${ok ? "✅" : "❌"} ${i + 1}. ${promptHTML(q.prompt)}
+          const fb = answerFeedback(q, quiz.answers[i]);
+          const partialNote = fb.status === "partial"
+            ? `<br><strong>Partly right:</strong> you found ${fb.found} of ${fb.needed} correct ${q.format === "multi" ? "choices" : "parts"}.` +
+              (fb.missed.length ? ` Missed: <strong>${fb.missed.map(promptHTML).join(", ")}</strong>.` : "") +
+              (fb.extra.length ? ` Extra (not correct): <strong>${fb.extra.map(promptHTML).join(", ")}</strong>.` : "") +
+              (q.format === "multi" ? " Select-all questions need every correct choice for the point." : "")
+            : "";
+          return `<div class="review-item ${ok ? "ok" : fb.status === "partial" ? "partial" : "miss"}">
+            <div class="r-q">${ok ? "✅" : fb.status === "partial" ? "🟡" : "❌"} ${i + 1}. ${promptHTML(q.prompt)}
               <span class="benchmark-tag">${q.benchmark} · ${q.category}</span></div>
             ${q.format === "twoPart" ? q.parts.map((p) => `<p class="r-part">${promptHTML(p.prompt)}</p>`).join("") : ""}
             ${visualHTML(q.visual)}
-            <div class="r-why">Your answer: <strong>${promptHTML(studentAnswerText(q, quiz.answers[i]))}</strong>${ok ? "" : ` · Correct answer: <strong>${promptHTML(correctAnswerText(q))}</strong>`}<br>${promptHTML(q.why)}</div>
+            <div class="r-why">Your answer: <strong>${promptHTML(studentAnswerText(q, quiz.answers[i]))}</strong>${ok ? "" : ` · Correct answer: <strong>${promptHTML(correctAnswerText(q))}</strong>`}${partialNote}<br>${promptHTML(q.why)}</div>
           </div>`;
         }).join("")}
       </div>

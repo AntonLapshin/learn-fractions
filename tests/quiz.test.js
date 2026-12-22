@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { makeRng, generateQuiz, generateFullMock, makeQuestion, fractionChoices,
   sameValue, QUIZ_PLAN, FAST_DENOMS, isAnswered, isCorrectAnswer,
   examSlots, makeFastQuestion, difficultyForTheta, updateAbility,
-  estimateScaleScore, levelForScore, percentileForScore } = require("../app.js");
+  estimateScaleScore, levelForScore, percentileForScore, answerFeedback } = require("../app.js");
 
 const valueOf = (c) => (Array.isArray(c) ? c[0] / c[1] : c);
 
@@ -283,4 +283,48 @@ test("scale estimate, levels and percentile are sane", () => {
   const weak = estimateScaleScore(
     Array.from({ length: 36 }, () => ({ difficultyScore: 190, correct: false })));
   assert.ok(strong > 220 && weak < 190, `strong ${strong}, weak ${weak}`);
+});
+
+test("no placeholder or duplicate choices at any difficulty tier", () => {
+  // Regression: makeChoices used to emit "answer (1)" filler distractors,
+  // and the table-to-graph item could show two identical graphs when the
+  // table values were symmetric (e.g. 10, 13, 13, 10).
+  const textOf = (c) => (Array.isArray(c) ? `${c[0]}/${c[1]}`
+    : c && typeof c === "object" ? c.label : String(c));
+  for (let seed = 1; seed <= 250; seed++) {
+    for (const mode of ["fractions", "full"]) {
+      for (const slot of examSlots(makeRng(seed), mode)) {
+        for (const tier of [1, 2, 3, 4, 5]) {
+          const q = makeFastQuestion(makeRng(seed * 100 + tier), slot, tier);
+          const all = [...(q.choices || []), ...((q.parts || []).flatMap((p) => p.choices))];
+          for (const c of all) {
+            const t = textOf(c);
+            assert.ok(!/\(\d+\)$/.test(t), `${slot.type} tier ${tier} placeholder: ${t}`);
+            assert.ok(!t.includes("undefined"), `${slot.type} tier ${tier} undefined: ${t}`);
+          }
+          const visuals = (q.choices || [])
+            .filter((c) => c && typeof c === "object" && !Array.isArray(c) && c.visual)
+            .map((c) => JSON.stringify(c.visual));
+          assert.equal(new Set(visuals).size, visuals.length,
+            `${slot.type} tier ${tier} duplicate visual choices`);
+          const texts = (q.choices || []).map((c) => JSON.stringify(c));
+          assert.equal(new Set(texts).size, texts.length,
+            `${slot.type} tier ${tier} duplicate choices`);
+        }
+      }
+    }
+  }
+});
+
+test("select-all partial feedback names missed and extra choices", () => {
+  const q = { format: "multi", choices: ["a", "b", "c", "d"], answerIndices: [0, 1, 2] };
+  const fb = answerFeedback(q, [0]);
+  assert.equal(fb.status, "partial");
+  assert.equal(fb.found, 1);
+  assert.equal(fb.needed, 3);
+  assert.deepEqual(fb.missed, ["b", "c"]);
+  assert.deepEqual(fb.extra, []);
+  assert.equal(answerFeedback(q, [0, 1, 3]).extra[0], "d");
+  assert.equal(answerFeedback(q, [0, 1, 2]).status, "correct");
+  assert.equal(answerFeedback(q, [3]).status, "wrong");
 });

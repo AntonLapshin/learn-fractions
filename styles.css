@@ -215,6 +215,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 4px solid var(--grape)
 .review-item { border: 3px solid #efeaff; border-radius: 18px; padding: 16px 20px; margin-top: 14px; }
 .review-item.ok { border-color: #b8f0d8; background: #f4fff9; }
 .review-item.miss { border-color: #ffd3d3; background: #fff8f8; }
+.review-item.partial { border-color: #ffe08a; background: #fffdf4; }
 .review-item .r-q { font-weight: 800; font-size: 1.12rem; line-height: 1.5; }
 .review-item .r-why { color: var(--ink-soft); line-height: 1.55; margin-top: 6px; }
 
