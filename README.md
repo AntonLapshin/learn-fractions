@@ -86,11 +86,17 @@ times…"), translation between tables/graphs/models, points on separate
 number lines, and distractors built from common misconceptions — like
 answering the first step of a two-step problem.
 
-**The exam is computer-adaptive, like the real FAST.** Difficulty tiers
-are anchored to the Grade 3 scale (Level 3 starts at 198, Level 4 at
-209, Level 5 at 225). Each answer updates an ability estimate and the
-next item is generated slightly above it, so a Level 3 student quickly
-reaches the harder tier-4/5 variants instead of coasting. As on the real
+**The exam is computer-adaptive, like the real FAST.** Each answer
+updates an ability estimate and the next item is generated above it
+(hard variants from tier 3 up), so a Level 3 student quickly reaches
+the hardest variants instead of coasting — practice is deliberately a
+little harder than the real thing. Item types also follow Florida's
+sample test materials: unknown-letter algebra (`u × 12 = 24`, two-part:
+expression to find u, then its value), inequality select-all
+(`___ > 7,652`), even/odd explanation dropdowns, equivalent fraction
+*models* select-all, scaled pictographs, ruler and clock reading,
+area-and-perimeter together, and points/lines/segments/rays including
+parallel, perpendicular and intersecting lines (MA.3.GR.1.1). As on the real
 test, every item must be answered to move on; flag questions 🚩 and go
 back to change answers (already-delivered items don't change).
 
@@ -102,8 +108,10 @@ the Standard, what it means and next steps), a progress chart and table
 across saved attempts, and an item-by-item table (question #, benchmark
 key, benchmark, points earned/possible) — printable via the Print
 report button. The estimated score comes from this app's simple
-adaptive model; it is a practice-tracking estimate, **not** an official
-FAST score. An explained review of every item and one-tap links back to
+adaptive model (Bayesian posterior with a prior, calibrated so an
+on-level student answers about two-thirds correct, matching real FAST
+raw rates — a 30/36 hard run estimates mid Level 4, not Level 5); it
+is a practice-tracking estimate, **not** an official FAST score. An explained review of every item and one-tap links back to
 the missions that practice missed fraction skills follow the report.
 
 Note the deliberate split: the *lessons* still teach enrichment tricks
@@ -122,6 +130,7 @@ Sources used for the alignment (Florida Department of Education):
 the [Statewide Assessments Guide](https://www.fldoe.org/file/20102/K12SAG.pdf)
 (item types), and the
 [Spring 2024 Released Test Items](https://flfast.org/content/contentresources/en/2024%20Test%20Release%20Support%20Document%20Practice%20Test%20Math%20Grade%203.pdf)
+and the [Grade 3 Sample Test Materials Answer Key](https://flfast.org/content/contentresources/en/FAST_3M_Answer-Key_PBT.pdf)
 (item style and difficulty). This app is independent practice material,
 not an official test; always also try the official FAST sample items.
 

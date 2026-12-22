@@ -82,7 +82,7 @@ test("fractions practice stays inside Grade 3 benchmark limits", () => {
           if (Array.isArray(c)) assert.ok(c[0] <= c[1], "equivalence items stay <= 1 (MA.3.FR.2.2)");
         }
       }
-      if (q.type === "compareSameNumerator") assert.ok(q.meta.d1 !== q.meta.d2);
+      if (q.type === "compareSameNumerator" && q.meta.d1) assert.ok(q.meta.d1 !== q.meta.d2);
       if (q.type === "equivalentMulti") assert.equal(q.answerIndices.length, 2, "select exactly two");
     }
   }
@@ -240,7 +240,7 @@ test("hard tiers (4-5) generate valid items for every blueprint slot", () => {
         for (const tier of [4, 5]) {
           const q = makeFastQuestion(makeRng(seed * 31 + tier), slot, tier);
           assert.equal(q.difficulty, tier);
-          assert.ok(q.difficultyScore >= 210, `${slot.type} hard difficulty score`);
+          assert.ok(q.difficultyScore >= 185, `${slot.type} hard difficulty score`);
           const correct = correctAnswer(q);
           assert.ok(isAnswered(q, correct), `${slot.type} tier ${tier} answered`);
           assert.ok(isCorrectAnswer(q, correct), `${slot.type} tier ${tier} key`);
@@ -255,11 +255,10 @@ test("hard tiers (4-5) generate valid items for every blueprint slot", () => {
 });
 
 test("adaptive engine steers difficulty toward ability", () => {
-  assert.equal(difficultyForTheta(185), 2);
-  assert.equal(difficultyForTheta(203), 3);
-  assert.equal(difficultyForTheta(212), 4);
-  assert.equal(difficultyForTheta(228), 5);
-  const item = { difficultyScore: 216 };
+  assert.equal(difficultyForTheta(170), 3);
+  assert.equal(difficultyForTheta(183), 4);
+  assert.equal(difficultyForTheta(206), 5);
+  const item = { difficultyScore: 198 };
   assert.ok(updateAbility(203, item, true, 0) > 203, "correct raises estimate");
   assert.ok(updateAbility(203, item, false, 0) < 203, "incorrect lowers estimate");
   // Simulated adaptive run: a student who answers tier-4 items correctly
@@ -267,9 +266,9 @@ test("adaptive engine steers difficulty toward ability", () => {
   let theta = 203;
   for (let i = 0; i < 36; i++) {
     const tier = difficultyForTheta(theta);
-    theta = updateAbility(theta, { difficultyScore: [0,178,190,203,216,230][tier] }, i % 2 === 0, i);
+    theta = updateAbility(theta, { difficultyScore: [0,160,170,180,189,198][tier] }, i % 2 === 0, i);
   }
-  assert.ok(theta > 198 && theta < 222, `simulated theta ${theta}`);
+  assert.ok(theta > 190 && theta < 222, `simulated theta ${theta}`);
 });
 
 test("scale estimate, levels and percentile are sane", () => {
@@ -279,10 +278,17 @@ test("scale estimate, levels and percentile are sane", () => {
   assert.equal(levelForScore(190), 2);
   assert.ok(Math.abs(percentileForScore(206) - 84) <= 2, "206 is about the 84th percentile");
   const strong = estimateScaleScore(
-    Array.from({ length: 36 }, () => ({ difficultyScore: 216, correct: true })));
+    Array.from({ length: 36 }, () => ({ difficultyScore: 198, correct: true })));
   const weak = estimateScaleScore(
-    Array.from({ length: 36 }, () => ({ difficultyScore: 190, correct: false })));
+    Array.from({ length: 36 }, () => ({ difficultyScore: 170, correct: false })));
   assert.ok(strong > 220 && weak < 190, `strong ${strong}, weak ${weak}`);
+  // Calibration regression: 30/36 on hard items must not read as deep
+  // Level 5 (it previously estimated 248 for a Level 3 student).
+  const emmaLike = estimateScaleScore(
+    Array.from({ length: 36 }, (_, i) => ({
+      difficultyScore: i < 8 ? 189 : 198, correct: i % 6 !== 5 })), 203);
+  assert.ok(emmaLike >= 209 && emmaLike < 225,
+    `30/36 hard estimates mid Level 4, got ${emmaLike}`);
 });
 
 test("no placeholder or duplicate choices at any difficulty tier", () => {
