@@ -76,16 +76,35 @@ test; Fractional Reasoning covers benchmarks MA.3.FR.1.1, 1.2, 1.3,
   Measurement, and Data), like the real blueprint proportions.
 
 Both modes use authentic FAST mathematics item formats: multiple choice
-(A–D), multiselect ("select TWO…"), editing-task dropdowns, matching
+(A–D), select-all multiselect, editing-task dropdowns, matching
 (True/False table), equation-editor entry (type the fraction or number),
 fraction-model shading, graphing (plot a point on a number line),
-ordering, and two-part items. No hints while working; flag questions 🚩,
-navigate freely, change answers, and get a warning before handing in
-with blanks or flags. Unlike the real CAT, difficulty does not adapt
-mid-test, and no scale score is estimated — results show the raw score,
-a breakdown **by reporting category and by benchmark**, an explained
-review of every item (tagged with its benchmark), and one-tap links
-back to the missions that practice missed fraction skills.
+ordering, visual answer choices (arrays, graphs, shapes), and two- and
+three-part items. Item style follows Florida's released Grade 3 items:
+multi-step contexts, inverse problems ("adds the fraction to itself 7
+times…"), translation between tables/graphs/models, points on separate
+number lines, and distractors built from common misconceptions — like
+answering the first step of a two-step problem.
+
+**The exam is computer-adaptive, like the real FAST.** Difficulty tiers
+are anchored to the Grade 3 scale (Level 3 starts at 198, Level 4 at
+209, Level 5 at 225). Each answer updates an ability estimate and the
+next item is generated slightly above it, so a Level 3 student quickly
+reaches the harder tier-4/5 variants instead of coasting. As on the real
+test, every item must be answered to move on; flag questions 🚩 and go
+back to change answers (already-delivered items don't change).
+
+**Results are a FAST-style practice report**, modeled on Florida's
+Individual Student Report: estimated scale score with achievement-level
+bands, estimated percentile, comparison with the Florida average,
+per-category performance (dot + likely range, Below / At-Near / Above
+the Standard, what it means and next steps), a progress chart and table
+across saved attempts, and an item-by-item table (question #, benchmark
+key, benchmark, points earned/possible) — printable via the Print
+report button. The estimated score comes from this app's simple
+adaptive model; it is a practice-tracking estimate, **not** an official
+FAST score. An explained review of every item and one-tap links back to
+the missions that practice missed fraction skills follow the report.
 
 Note the deliberate split: the *lessons* still teach enrichment tricks
 (butterfly cross-multiplying with denominators like 13 and 15,
@@ -100,9 +119,11 @@ in the exam.
 Sources used for the alignment (Florida Department of Education):
 [FAST Mathematics Test Design Summary and Blueprint](https://www.fldoe.org/file/20102/TDS-FAST-Math.pdf),
 [Grade 3 Mathematics B.E.S.T. benchmarks](https://www.fldoe.org/core/fileparse.php/7576/urlt/Grade-3.pdf),
-and the [Statewide Assessments Guide](https://www.fldoe.org/file/20102/K12SAG.pdf)
-(item types). This app is independent practice material, not an official
-test; always also try the official FAST sample items.
+the [Statewide Assessments Guide](https://www.fldoe.org/file/20102/K12SAG.pdf)
+(item types), and the
+[Spring 2024 Released Test Items](https://flfast.org/content/contentresources/en/2024%20Test%20Release%20Support%20Document%20Practice%20Test%20Math%20Grade%203.pdf)
+(item style and difficulty). This app is independent practice material,
+not an official test; always also try the official FAST sample items.
 
 ## Kid-friendly details
 
@@ -136,8 +157,9 @@ node --test
 
 The tests run the generators over hundreds of seeds and verify: the
 fractions benchmark mix, authentic item formats, a checkable answer key
-for every item in both modes, Grade 3 denominator limits (including
-distractors), equivalence items staying at or below one whole, and the
-full mock's 9-items-per-category blueprint — plus the lesson question
-rules (e.g. the unit-fraction winner really is the one with the smaller
-denominator).
+for every item in both modes **at every difficulty tier**, Grade 3
+denominator limits (including distractors), equivalence items staying
+at or below one whole, the full mock's 9-items-per-category blueprint,
+the adaptive engine's steering, and the scale-score/level/percentile
+estimates — plus the lesson question rules (e.g. the unit-fraction
+winner really is the one with the smaller denominator).

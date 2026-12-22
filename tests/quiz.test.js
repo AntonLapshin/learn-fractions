@@ -2,7 +2,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { makeRng, generateQuiz, generateFullMock, makeQuestion, fractionChoices,
-  sameValue, QUIZ_PLAN, FAST_DENOMS, isAnswered, isCorrectAnswer } = require("../app.js");
+  sameValue, QUIZ_PLAN, FAST_DENOMS, isAnswered, isCorrectAnswer,
+  examSlots, makeFastQuestion, difficultyForTheta, updateAbility,
+  estimateScaleScore, levelForScore, percentileForScore } = require("../app.js");
 
 const valueOf = (c) => (Array.isArray(c) ? c[0] / c[1] : c);
 
@@ -229,4 +231,56 @@ test("closest-to-landmark answer really is the closest, by a clear margin", () =
     const sorted = [...dists].sort((x, y) => x - y);
     assert.ok(sorted[1] - sorted[0] >= 0.04, "winner is unambiguously closest");
   }
+});
+
+test("hard tiers (4-5) generate valid items for every blueprint slot", () => {
+  for (let seed = 1; seed <= 120; seed++) {
+    for (const mode of ["fractions", "full"]) {
+      for (const slot of examSlots(makeRng(seed), mode)) {
+        for (const tier of [4, 5]) {
+          const q = makeFastQuestion(makeRng(seed * 31 + tier), slot, tier);
+          assert.equal(q.difficulty, tier);
+          assert.ok(q.difficultyScore >= 210, `${slot.type} hard difficulty score`);
+          const correct = correctAnswer(q);
+          assert.ok(isAnswered(q, correct), `${slot.type} tier ${tier} answered`);
+          assert.ok(isCorrectAnswer(q, correct), `${slot.type} tier ${tier} key`);
+          if (q.choices) {
+            const values = q.choices.map((c) => JSON.stringify(c));
+            assert.equal(new Set(values).size, values.length, `${slot.type} distinct choices`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("adaptive engine steers difficulty toward ability", () => {
+  assert.equal(difficultyForTheta(185), 2);
+  assert.equal(difficultyForTheta(203), 3);
+  assert.equal(difficultyForTheta(212), 4);
+  assert.equal(difficultyForTheta(228), 5);
+  const item = { difficultyScore: 216 };
+  assert.ok(updateAbility(203, item, true, 0) > 203, "correct raises estimate");
+  assert.ok(updateAbility(203, item, false, 0) < 203, "incorrect lowers estimate");
+  // Simulated adaptive run: a student who answers tier-4 items correctly
+  // half the time should land near the Level 3/4 boundary, not at an extreme.
+  let theta = 203;
+  for (let i = 0; i < 36; i++) {
+    const tier = difficultyForTheta(theta);
+    theta = updateAbility(theta, { difficultyScore: [0,178,190,203,216,230][tier] }, i % 2 === 0, i);
+  }
+  assert.ok(theta > 198 && theta < 222, `simulated theta ${theta}`);
+});
+
+test("scale estimate, levels and percentile are sane", () => {
+  assert.equal(levelForScore(206), 3);
+  assert.equal(levelForScore(209), 4);
+  assert.equal(levelForScore(225), 5);
+  assert.equal(levelForScore(190), 2);
+  assert.ok(Math.abs(percentileForScore(206) - 84) <= 2, "206 is about the 84th percentile");
+  const strong = estimateScaleScore(
+    Array.from({ length: 36 }, () => ({ difficultyScore: 216, correct: true })));
+  const weak = estimateScaleScore(
+    Array.from({ length: 36 }, () => ({ difficultyScore: 190, correct: false })));
+  assert.ok(strong > 220 && weak < 190, `strong ${strong}, weak ${weak}`);
 });
