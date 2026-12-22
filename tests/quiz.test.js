@@ -1,29 +1,99 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { makeRng, generateQuiz, makeQuestion, fractionChoices, sameValue, QUIZ_PLAN } = require("../app.js");
+const { makeRng, generateQuiz, generateFullMock, makeQuestion, fractionChoices,
+  sameValue, QUIZ_PLAN, FAST_DENOMS, isAnswered, isCorrectAnswer } = require("../app.js");
 
 const valueOf = (c) => (Array.isArray(c) ? c[0] / c[1] : c);
 
-test("quiz has 15 questions covering the planned skill mix", () => {
+/* Build the correct answer for any FAST item format, from its answer key. */
+function correctAnswer(q) {
+  switch (q.format) {
+    case "multi": case "order": return [...q.answerIndices];
+    case "entry": return q.entry.kind === "fraction" ? q.entry.answer.map(String) : String(q.entry.answer);
+    case "model": return q.model.answer;
+    case "plot": return q.plot.answer;
+    case "matching": return q.rows.map((r) => r.answer);
+    case "twoPart": return q.parts.map((part) => part.answerIndex);
+    default: return q.answerIndex;
+  }
+}
+
+test("fractions practice: 15 items, benchmark mix matches the FAST blueprint slice", () => {
   for (let seed = 1; seed <= 200; seed++) {
     const quiz = generateQuiz(makeRng(seed));
     assert.equal(quiz.length, 15);
     assert.deepEqual(quiz.map((q) => q.type).sort(), [...QUIZ_PLAN].sort());
+    const bench = {};
+    quiz.forEach((q) => { bench[q.benchmark] = (bench[q.benchmark] || 0) + 1; });
+    assert.deepEqual(bench, {
+      "MA.3.FR.1.1": 2, "MA.3.FR.1.2": 4, "MA.3.FR.1.3": 2,
+      "MA.3.FR.2.1": 4, "MA.3.FR.2.2": 3,
+    });
+    assert.ok(quiz.every((q) => q.category === "Fractional Reasoning"));
   }
 });
 
-test("every question has distinct choices and a valid answer key", () => {
-  for (let seed = 1; seed <= 500; seed++) {
-    for (const q of generateQuiz(makeRng(seed))) {
-      // sign questions offer the 3 signs; everything else offers 4 choices
-      assert.equal(q.choices.length, ["compare", "crossCompare"].includes(q.type) ? 3 : 4, `${q.type} choice count`);
-      const values = q.choices.map(valueOf);
-      assert.equal(new Set(values.map(String)).size, values.length, `${q.type} distinct choices: ${values}`);
-      assert.ok(q.answerIndex >= 0 && q.answerIndex < q.choices.length);
-      assert.ok(q.prompt.length > 5 && q.why.length > 20, `${q.type} has prompt + explanation`);
-      assert.ok(q.skill, `${q.type} names its skill`);
+test("fractions practice uses authentic FAST item formats", () => {
+  const quiz = generateQuiz(makeRng(9));
+  const formats = new Set(quiz.map((q) => q.format));
+  for (const f of ["mc", "multi", "dropdown", "entry", "model", "plot", "order", "matching", "twoPart"]) {
+    assert.ok(formats.has(f), `format ${f} present`);
+  }
+});
+
+test("every exam item has a valid, checkable answer key", () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const q of [...generateQuiz(makeRng(seed)), ...generateFullMock(makeRng(seed))]) {
+      assert.ok(q.prompt.length > 5 && q.why.length > 10, `${q.type} prompt + explanation`);
+      assert.ok(q.skill && q.benchmark && q.category, `${q.type} tagged`);
+      const correct = correctAnswer(q);
+      assert.ok(isAnswered(q, correct), `${q.type} correct answer counts as answered`);
+      assert.ok(isCorrectAnswer(q, correct), `${q.type} answer key scores correct`);
+      assert.ok(!isCorrectAnswer(q, null), `${q.type} blank is not correct`);
+      if (q.choices) {
+        const values = q.choices.map((c) => JSON.stringify(c));
+        assert.equal(new Set(values).size, values.length, `${q.type} distinct choices`);
+      }
+      if (q.format === "mc") assert.equal(q.choices.length, 4, `${q.type} A-D choices`);
     }
+  }
+});
+
+test("fractions practice stays inside Grade 3 benchmark limits", () => {
+  const denomOf = (c) => (Array.isArray(c) ? c[1] : null);
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const q of generateQuiz(makeRng(seed))) {
+      const denoms = [
+        ...(q.choices || []).map(denomOf),
+        q.model && q.model.d, q.plot && q.plot.d,
+        q.entry && q.entry.kind === "fraction" ? q.entry.answer[1] : null,
+        q.meta && (q.meta.d || q.meta.d1), q.meta && q.meta.d2,
+        q.meta && q.meta.base && q.meta.base[1],
+        q.meta && q.meta.correct && q.meta.correct[1],
+      ].filter((d) => d !== null && d !== undefined);
+      for (const d of denoms) {
+        assert.ok(FAST_DENOMS.includes(d), `${q.type} denominator ${d} within 2,3,4,5,6,8,10,12`);
+      }
+      if (q.type.startsWith("equivalent")) {
+        for (const c of q.choices || []) {
+          if (Array.isArray(c)) assert.ok(c[0] <= c[1], "equivalence items stay <= 1 (MA.3.FR.2.2)");
+        }
+      }
+      if (q.type === "compareSameNumerator") assert.ok(q.meta.d1 !== q.meta.d2);
+      if (q.type === "equivalentMulti") assert.equal(q.answerIndices.length, 2, "select exactly two");
+    }
+  }
+});
+
+test("full PM3 mock: 36 items, 9 per reporting category", () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const mock = generateFullMock(makeRng(seed));
+    assert.equal(mock.length, 36);
+    const cat = {};
+    mock.forEach((q) => { cat[q.category] = (cat[q.category] || 0) + 1; });
+    assert.deepEqual(Object.values(cat).sort(), [9, 9, 9, 9]);
+    assert.equal(Object.keys(cat).length, 4);
   }
 });
 

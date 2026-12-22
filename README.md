@@ -2,7 +2,7 @@
 
 A colorful, interactive web app that teaches fractions to a 3rd grader —
 tap, shade, slide and hop your way through ten missions, then take an
-exam-style quiz with fresh random questions every time.
+FAST PM3-style practice exams with fresh random questions every time.
 
 No build step, no dependencies, no accounts. It works offline.
 
@@ -52,22 +52,57 @@ Extra practice weight is deliberately given to **unit fractions, comparing,
 and plotting on a number line** — the skills that are hardest (and most
 tested) at this age.
 
-## 🎓 Exam Quiz
+## 🎓 FAST PM3 Practice (Florida end-of-year style)
 
-- 15 questions generated at random each run: the original skills (weighted
-  toward unit fractions, number-line plotting and comparing) plus
-  fraction-sense estimation, missing-piece and butterfly comparisons,
-  simplifying, fractions of a group, and adding fractions. Familiar
-  question types also use wider denominators than before.
-- Exam simulation: no hints or feedback while working, a timer, free
-  navigation (question dots, back/next, change answers), and a warning
-  before handing in with blanks.
-- Results screen: score, stars, time, best score, a full review with a
-  kid-friendly explanation for every question, and one-tap links back to
-  the missions that practice any missed skill.
-- **Perfect score (15/15) unlocks an animated gift** 🎁 — bonus stars, a
-  confetti celebration, and a glowing, bouncing gift banner that lives on
-  the dashboard (adventure map) from then on. Tap it for more confetti.
+Florida's end-of-year Grade 3 Mathematics test is the **FAST PM3**
+(Florida Assessment of Student Thinking; "Star" assessments are the K–2
+FAST tests). It is computer-adaptive, 35–40 items in up to 100 minutes,
+no calculator and no reference sheet in Grade 3, with blank scratch
+paper provided. Four reporting categories each make up 23–29% of the
+test; Fractional Reasoning covers benchmarks MA.3.FR.1.1, 1.2, 1.3,
+2.1 and 2.2. Two practice modes mirror that design:
+
+- **🍕 FAST Fractions Practice (15 items)** — the Fractional Reasoning
+  slice, sampled across all five benchmarks (extra weight on plotting,
+  ordering and comparing, MA.3.FR.2.1). Denominators stay inside the
+  benchmark limit (2, 3, 4, 5, 6, 8, 10, 12); comparisons use the same
+  numerator or the same denominator; equivalence is identified with
+  models and number lines at or below one whole (not generated);
+  fractions greater than one, mixed-number thinking, and standard /
+  numeral-word / word forms all appear.
+- **🎓 FAST PM3 Full Mock (36 items)** — 9 items from each reporting
+  category (Number Sense and Additive Reasoning; Number Sense and
+  Multiplicative Reasoning; Fractional Reasoning; Geometric Reasoning,
+  Measurement, and Data), like the real blueprint proportions.
+
+Both modes use authentic FAST mathematics item formats: multiple choice
+(A–D), multiselect ("select TWO…"), editing-task dropdowns, matching
+(True/False table), equation-editor entry (type the fraction or number),
+fraction-model shading, graphing (plot a point on a number line),
+ordering, and two-part items. No hints while working; flag questions 🚩,
+navigate freely, change answers, and get a warning before handing in
+with blanks or flags. Unlike the real CAT, difficulty does not adapt
+mid-test, and no scale score is estimated — results show the raw score,
+a breakdown **by reporting category and by benchmark**, an explained
+review of every item (tagged with its benchmark), and one-tap links
+back to the missions that practice missed fraction skills.
+
+Note the deliberate split: the *lessons* still teach enrichment tricks
+(butterfly cross-multiplying with denominators like 13 and 15,
+simplifying, benchmark estimation) because they build fraction sense —
+but those are beyond the Grade 3 benchmarks, so they no longer appear
+in the exam.
+
+- **Perfect score unlocks an animated gift** 🎁 — bonus stars, a confetti
+  celebration, and a glowing, bouncing gift banner that lives on the
+  dashboard (adventure map) from then on. Tap it for more confetti.
+
+Sources used for the alignment (Florida Department of Education):
+[FAST Mathematics Test Design Summary and Blueprint](https://www.fldoe.org/file/20102/TDS-FAST-Math.pdf),
+[Grade 3 Mathematics B.E.S.T. benchmarks](https://www.fldoe.org/core/fileparse.php/7576/urlt/Grade-3.pdf),
+and the [Statewide Assessments Guide](https://www.fldoe.org/file/20102/K12SAG.pdf)
+(item types). This app is independent practice material, not an official
+test; always also try the official FAST sample items.
 
 ## Kid-friendly details
 
@@ -79,9 +114,10 @@ tested) at this age.
 - Keyboard accessible (focus rings, Enter/Space on pizza slices),
   screen-reader announcements for feedback, and
   `prefers-reduced-motion` support.
-- Early missions stay within the 3rd-grade denominator set (2, 3, 4, 6, 8);
-  later missions and the exam deliberately go more granular (up to 15) so
-  comparisons can't be settled by eyeballing bar lengths.
+- The exam stays inside the Grade 3 benchmark denominator set
+  (2, 3, 4, 5, 6, 8, 10, 12); later *lessons* deliberately go more
+  granular (up to 15) as enrichment so comparisons can't always be
+  settled by eyeballing bar lengths.
 
 ## Files
 
@@ -98,7 +134,10 @@ tested) at this age.
 node --test
 ```
 
-The tests run the quiz generator over hundreds of seeds and verify every
-question: distinct choices (no distractor secretly equal to the answer),
-a correct answer key, and skill-specific rules (e.g. the unit-fraction
-winner really is the one with the smaller denominator).
+The tests run the generators over hundreds of seeds and verify: the
+fractions benchmark mix, authentic item formats, a checkable answer key
+for every item in both modes, Grade 3 denominator limits (including
+distractors), equivalence items staying at or below one whole, and the
+full mock's 9-items-per-category blueprint — plus the lesson question
+rules (e.g. the unit-fraction winner really is the one with the smaller
+denominator).

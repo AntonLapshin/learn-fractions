@@ -26,7 +26,11 @@ function shuffle(rng, arr) {
    different values (so 2/4 never sits next to a correct 1/2). */
 function fractionChoices(rng, correct, candidates) {
   const seen = [correct];
-  const pool = shuffle(rng, candidates.filter((c) => c[0] >= 0 && c[1] > 0 && !seen.some((s) => sameValue(s, c))));
+  // FAST items keep every denominator (including distractors) inside the
+  // Grade 3 set; enrichment lesson questions may roam wider.
+  const usable = FAST_DENOMS.includes(correct[1])
+    ? candidates.filter((c) => FAST_DENOMS.includes(c[1])) : candidates;
+  const pool = shuffle(rng, usable.filter((c) => c[0] >= 0 && c[1] > 0 && !seen.some((s) => sameValue(s, c))));
   const distractors = [];
   for (const c of pool) {
     if (distractors.length >= 3) break;
@@ -245,19 +249,654 @@ function makeQuestion(rng, type) {
   }
 }
 
-/* 15-question exam. The original skills (weighted toward unit fractions,
-   comparing and the number line) plus fraction-sense questions: estimation,
-   the missing-piece and butterfly tricks, simplifying, fractions of a
-   group, and adding same-denominator fractions. */
-const QUIZ_PLAN = ["shaded", "unitCompare", "numberLine", "compare", "numberLine",
-  "equivalent", "word", "benchmark", "whole", "missingPiece", "crossCompare",
-  "simplify", "fractionOfSet", "addFractions", "closest"];
+/* =====================================================================
+   Florida FAST PM3-style exam (Grade 3 Mathematics)
+   ---------------------------------------------------------------------
+   Aligned to Florida's B.E.S.T. benchmarks and the FAST blueprint:
+   - Fractional Reasoning is one of four reporting categories (23-29% of
+     the 35-40 item PM3); the fractions practice below samples that
+     category's five benchmarks: MA.3.FR.1.1, 1.2, 1.3, 2.1, 2.2.
+   - Denominators are limited to 2, 3, 4, 5, 6, 8, 10, 12, per the
+     benchmark clarifications. Comparisons use the same numerator or the
+     same denominator; equivalence is identified with models/number lines
+     (not generated); fractions greater than one and mixed numbers appear.
+   - Item formats mirror FAST mathematics: multiple-choice (A-D),
+     multiselect, editing-task dropdown, selectable hot text / matching,
+     equation-editor entry, fraction-model shading, and graphing
+     (plot a point on a number line), including two-part items.
+   The enrichment tricks from the lessons (butterfly cross-multiplying
+   with denominators like 13 and 15, simplifying, benchmark estimation)
+   deliberately do NOT appear here: they are beyond the Grade 3
+   benchmarks the PM3 assesses.
+   ===================================================================== */
+const FAST_DENOMS = [2, 3, 4, 5, 6, 8, 10, 12];
+const NAMES = ["Maya", "Liam", "Sofia", "Noah", "Ava", "Lucas", "Mia", "Ethan", "Isabella", "James", "Harper", "Ben"];
+const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const DENOM_WORDS = { 2: ["half", "halves"], 3: ["third", "thirds"], 4: ["fourth", "fourths"],
+  5: ["fifth", "fifths"], 6: ["sixth", "sixths"], 8: ["eighth", "eighths"],
+  10: ["tenth", "tenths"], 12: ["twelfth", "twelfths"] };
+const commas = (x) => x.toLocaleString("en-US");
+
+/* Generic A-D choices: correct + unique distractors, shuffled. */
+function makeChoices(rng, correct, distractors) {
+  const key = (c) => JSON.stringify(c);
+  const seen = new Set([key(correct)]);
+  const ds = [];
+  for (const d of shuffle(rng, distractors)) {
+    if (ds.length >= 3) break;
+    if (!seen.has(key(d))) { seen.add(key(d)); ds.push(d); }
+  }
+  let guard = 0;
+  while (ds.length < 3 && guard++ < 100) {
+    const d = typeof correct === "number" ? correct + guard * (guard % 2 ? 1 : -1) : `${correct} (${guard})`;
+    if (!seen.has(key(d))) { seen.add(key(d)); ds.push(d); }
+  }
+  const choices = shuffle(rng, [correct, ...ds]);
+  return { choices, answerIndex: choices.findIndex((c) => key(c) === key(correct)) };
+}
+const fastQ = (o) => Object.assign(
+  { format: "mc", category: "Fractional Reasoning", visual: null }, o);
+
+/* One FAST-style Fractional Reasoning item. */
+function makeFastFractionQuestion(rng, type) {
+  const name = pick(rng, NAMES);
+  switch (type) {
+    case "unitModel": { // MA.3.FR.1.1
+      const d = pick(rng, FAST_DENOMS);
+      const { choices, answerIndex } = fractionChoices(rng, [1, d],
+        [[d, 1], [1, d - 1 > 1 ? d - 1 : d + 1], [d - 1, d], [2, d]]);
+      return fastQ({ type, benchmark: "MA.3.FR.1.1", skill: "Unit fractions",
+        visual: { kind: pick(rng, ["pizza", "bar"]), n: 1, d },
+        prompt: `A whole is divided into ${d} equal parts. One part is shaded. What fraction of the whole is shaded?`,
+        choices, answerIndex,
+        why: `One part out of ${d} equal parts is the unit fraction 1/${d}.` });
+    }
+    case "unitSet": { // MA.3.FR.1.1, part of a set
+      const d = pick(rng, FAST_DENOMS);
+      const things = pick(rng, ["trees", "stickers", "marbles", "books", "crayons"]);
+      const { choices, answerIndex } = fractionChoices(rng, [1, d],
+        [[d, 1], [d - 1, d], [1, d + 2], [2, d]]);
+      return fastQ({ type, benchmark: "MA.3.FR.1.1", skill: "Unit fractions",
+        visual: { kind: "counters", total: d, highlighted: 1 },
+        prompt: `${name} has ${d} ${things}. One of the ${things} is red. What fraction of the ${things} is red?`,
+        choices, answerIndex,
+        why: `1 out of ${d} equal parts of the set is 1/${d}.` });
+    }
+    case "fractionModel": { // MA.3.FR.1.2, fraction model item
+      const d = pick(rng, FAST_DENOMS);
+      const n = randInt(rng, 1, d - 1);
+      return fastQ({ type, format: "model", benchmark: "MA.3.FR.1.2", skill: "Representing fractions",
+        prompt: `Shade the model to show ${F(n, d)}. Click parts of the bar to shade them.`,
+        model: { d, answer: n }, meta: { n, d },
+        why: `${F(n, d)} means ${n} of the ${d} equal parts are shaded.` });
+    }
+    case "unitSum": { // MA.3.FR.1.2, m/n as m copies of 1/n (incl. > 1)
+      const d = pick(rng, FAST_DENOMS);
+      const m = randInt(rng, 3, 9);
+      const expr = Array.from({ length: Math.min(m, 5) }, () => F(1, d)).join(" + ") + (m > 5 ? " + …" : "");
+      const { choices, answerIndex } = fractionChoices(rng, [m, d],
+        [[d, m], [m, m + d], [m - 1, d], [1, d]]);
+      return fastQ({ type, benchmark: "MA.3.FR.1.2", skill: "Fractions as unit-fraction sums",
+        prompt: `${name} adds the unit fraction 1/${d} to itself ${m} times: ${expr}. What fraction does ${name} get?`,
+        choices, answerIndex, meta: { m, d },
+        why: `${m} copies of 1/${d} make ${F(m, d)}${m > d ? `, which is greater than 1 whole` : ""}.` });
+    }
+    case "unitSumEntry": { // MA.3.FR.1.2, equation-editor entry
+      const d = pick(rng, [2, 3, 4, 5, 6, 8]);
+      const m = randInt(rng, d + 1, d + 4);
+      return fastQ({ type, format: "entry", benchmark: "MA.3.FR.1.2", skill: "Fractions greater than one",
+        prompt: `${name} walks 1/${d} mile each lap around a track. ${name} walks ${m} laps. Enter the total distance, in miles, as a fraction.`,
+        entry: { kind: "fraction", answer: [m, d] }, meta: { m, d },
+        why: `${m} laps of 1/${d} mile is ${m} copies of 1/${d}, which is ${F(m, d)} miles.` });
+    }
+    case "wordForm": { // MA.3.FR.1.3
+      const d = pick(rng, FAST_DENOMS);
+      const n = randInt(rng, 2, 9);
+      const word = `${NUM_WORDS[n]}-${DENOM_WORDS[d][1]}`;
+      const wrongDenom = pick(rng, FAST_DENOMS.filter((x) => x !== d));
+      const { choices, answerIndex } = makeChoices(rng, word, [
+        `${NUM_WORDS[n]}-${DENOM_WORDS[wrongDenom][1]}`,
+        `${DENOM_WORDS[d][1]}-${NUM_WORDS[n]}`,
+        `${NUM_WORDS[Math.max(1, n - 1)]}-${DENOM_WORDS[d][1]}`,
+        `${NUM_WORDS[n]}-${DENOM_WORDS[d][0]}`]);
+      return fastQ({ type, benchmark: "MA.3.FR.1.3", skill: "Fraction word form",
+        prompt: `How is the fraction ${F(n, d)} written in word form?`,
+        choices, answerIndex, meta: { n, d },
+        why: `${F(n, d)} is read as “${word}”: the numerator says how many, the denominator names the size of the parts.` });
+    }
+    case "numeralWord": { // MA.3.FR.1.3, editing-task dropdown
+      const d = pick(rng, FAST_DENOMS);
+      const n = randInt(rng, 2, 9);
+      const { choices, answerIndex } = fractionChoices(rng, [n, d],
+        [[d, n], [n, d === 12 ? 10 : d + 2], [n + 1, d], [1, d]]);
+      return fastQ({ type, format: "dropdown", benchmark: "MA.3.FR.1.3", skill: "Fraction word form",
+        prompt: `Select the fraction that is equal to ${n} ${DENOM_WORDS[d][1]}.`,
+        choices, answerIndex, meta: { n, d },
+        why: `${n} ${DENOM_WORDS[d][1]} means ${n} parts of size 1/${d}, written ${F(n, d)}.` });
+    }
+    case "compareSameDenominator": { // MA.3.FR.2.1
+      const d = pick(rng, FAST_DENOMS);
+      let a = randInt(rng, 1, d + 3), b = randInt(rng, 1, d + 3);
+      if (a === b) b = a + 1;
+      const bigger = Math.max(a, b), smaller = Math.min(a, b);
+      const correct = `${F(bigger, d)} > ${F(smaller, d)}`;
+      const { choices, answerIndex } = makeChoices(rng, correct, [
+        `${F(smaller, d)} > ${F(bigger, d)}`,
+        `${F(bigger, d)} < ${F(smaller, d)}`,
+        `${F(bigger, d)} = ${F(smaller, d)}`]);
+      return fastQ({ type, benchmark: "MA.3.FR.2.1", skill: "Comparing fractions",
+        visual: { kind: "twoBars", a: [Math.min(a, d), d], b: [Math.min(b, d), d] },
+        prompt: `Which comparison is true?`,
+        choices, answerIndex, meta: { a, b, d },
+        why: `Both fractions use the same-size parts (1/${d}). ${bigger} parts is more than ${smaller} parts, so ${correct}.` });
+    }
+    case "compareSameNumerator": { // MA.3.FR.2.1, editing-task dropdown
+      const n = randInt(rng, 2, 6);
+      const [d1, d2] = shuffle(rng, FAST_DENOMS.filter((x) => x > 2)).slice(0, 2);
+      const sign = n / d1 > n / d2 ? ">" : "<";
+      const choices = shuffle(rng, [">", "<", "="]);
+      return fastQ({ type, format: "dropdown", benchmark: "MA.3.FR.2.1", skill: "Comparing fractions",
+        prompt: `Select the symbol that makes the comparison true: ${F(n, d1)} ___ ${F(n, d2)}`,
+        choices, answerIndex: choices.indexOf(sign), meta: { n, d1, d2 },
+        why: `Both fractions have ${n} parts. Parts of size 1/${Math.min(d1, d2)} are larger than parts of size 1/${Math.max(d1, d2)}, so ${F(n, d1)} ${sign} ${F(n, d2)}.` });
+    }
+    case "plotFraction": { // MA.3.FR.2.1, graphing item
+      const d = pick(rng, [2, 3, 4, 5, 6, 8]);
+      const n = randInt(rng, 1, 2 * d - 1);
+      return fastQ({ type, format: "plot", benchmark: "MA.3.FR.2.1", skill: "Fractions on a number line",
+        prompt: `Click the point on the number line that shows ${F(n, d)}.`,
+        plot: { d, max: 2, answer: n }, meta: { n, d },
+        why: `Each whole is divided into ${d} equal parts. Counting ${n} parts of size 1/${d} from 0 lands on ${F(n, d)}.` });
+    }
+    case "orderFractions": { // MA.3.FR.2.1, ordering (drag-and-drop style)
+      const d = pick(rng, FAST_DENOMS);
+      const nums = shuffle(rng, [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((x) => x !== d)).slice(0, 4);
+      const tiles = nums.map((n) => [n, d]);
+      const answer = tiles.map((t, i) => i).sort((i, j) => tiles[i][0] - tiles[j][0]);
+      return fastQ({ type, format: "order", benchmark: "MA.3.FR.2.1", skill: "Ordering fractions",
+        prompt: `Click the fractions in order from least to greatest.`,
+        choices: tiles, answerIndices: answer, meta: { d },
+        why: `All four fractions use parts of size 1/${d}, so order them by numerator: ${answer.map((i) => F(...tiles[i])).join(", ")}.` });
+    }
+    case "equivalentModel": { // MA.3.FR.2.2 (identify, with model; <= 1)
+      const base = pick(rng, [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [2, 5], [1, 6], [5, 6]]);
+      const ks = [2, 3, 4].filter((k) => FAST_DENOMS.includes(base[1] * k));
+      const k = pick(rng, ks.length ? ks : [2]);
+      const correct = [base[0] * k, base[1] * k];
+      const { choices, answerIndex } = fractionChoices(rng, correct,
+        [[base[0] + 1, base[1] + 1], [correct[0] + 1, correct[1]], [base[0], correct[1]], [1, correct[1]]]);
+      return fastQ({ type, benchmark: "MA.3.FR.2.2", skill: "Equivalent fractions",
+        visual: { kind: "twoBars", a: base, b: null },
+        prompt: `The model shows ${F(...base)}. Which fraction is equivalent to ${F(...base)}?`,
+        choices, answerIndex, meta: { base, correct },
+        why: `${F(...correct)} covers the same amount of the whole as ${F(...base)} on the model, so they are equivalent.` });
+    }
+    case "equivalentMulti": { // MA.3.FR.2.2, multiselect
+      const base = pick(rng, [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4]]);
+      const equivalents = [2, 3, 4].filter((k) => FAST_DENOMS.includes(base[1] * k))
+        .map((k) => [base[0] * k, base[1] * k]);
+      const correctPair = shuffle(rng, equivalents).slice(0, 2);
+      const distractors = [[base[0] + 1, base[1]], [1, base[1]], [base[0], base[1] + 2],
+        [base[0] + 1, base[1] + 2], [2, base[1] + 4]]
+        .filter((c) => !sameValue(c, base) && c[0] <= c[1] && FAST_DENOMS.includes(c[1]));
+      const options = shuffle(rng, [...correctPair, ...distractors.slice(0, 3)]);
+      return fastQ({ type, format: "multi", benchmark: "MA.3.FR.2.2", skill: "Equivalent fractions",
+        prompt: `Select TWO fractions that are equivalent to ${F(...base)}.`,
+        choices: options,
+        answerIndices: options.map((c, i) => (sameValue(c, base) ? i : -1)).filter((i) => i >= 0),
+        meta: { base },
+        why: `${correctPair.map((c) => F(...c)).join(" and ")} name the same amount as ${F(...base)}; the others land at different points on a number line.` });
+    }
+    case "equivalentTwoPart": { // MA.3.FR.2.2, two-part item
+      const base = pick(rng, [[1, 2], [2, 3], [3, 4], [2, 5], [5, 6]]);
+      const ks = [2, 3].filter((k) => FAST_DENOMS.includes(base[1] * k));
+      const k = pick(rng, ks.length ? ks : [2]);
+      const correct = [base[0] * k, base[1] * k];
+      const partA = fractionChoices(rng, correct,
+        [[base[0] + 1, base[1] + 1], [correct[0] + 1, correct[1]], [base[0], correct[1]]]);
+      const explain = `Both fractions are at the same point on a number line.`;
+      const partB = makeChoices(rng, explain, [
+        `Both fractions have the same numerator.`,
+        `Both fractions have the same denominator.`,
+        `The second fraction is greater because its numbers are greater.`]);
+      return fastQ({ type, format: "twoPart", benchmark: "MA.3.FR.2.2", skill: "Equivalent fractions",
+        visual: { kind: "twoBars", a: base, b: correct },
+        prompt: `Use the models to answer Part A and Part B.`,
+        parts: [
+          { prompt: `Part A: Which fraction is equivalent to ${F(...base)}?`,
+            choices: partA.choices, answerIndex: partA.answerIndex },
+          { prompt: `Part B: Which statement best explains why the fractions are equivalent?`,
+            choices: partB.choices, answerIndex: partB.answerIndex },
+        ],
+        meta: { base, correct },
+        why: `${F(...correct)} and ${F(...base)} cover the same amount and sit at the same point on a number line.` });
+    }
+    case "trueStatements": { // MA.3.FR.1.2, matching item
+      const d = pick(rng, [3, 4, 5, 6, 8]);
+      const n = randInt(rng, d + 1, d + 3);
+      const rows = shuffle(rng, [
+        { label: `${F(n, d)} is greater than 1.`, answer: true },
+        { label: `${F(n, d)} is ${n} copies of the unit fraction 1/${d}.`, answer: true },
+        { label: `${F(n, d)} is less than 1.`, answer: false },
+        { label: `${F(n, d)} is equal to ${F(d, n)}.`, answer: false },
+      ]);
+      return fastQ({ type, format: "matching", benchmark: "MA.3.FR.1.2", skill: "Fractions greater than one",
+        prompt: `${name} writes the fraction ${F(n, d)}. For each statement, select True or False.`,
+        rows, meta: { n, d },
+        why: `${F(n, d)} is ${n} copies of 1/${d}. Since ${n} parts of size 1/${d} is more than the ${d} parts that make 1 whole, ${F(n, d)} is greater than 1.` });
+    }
+    default: throw new Error(`unknown FAST fraction type ${type}`);
+  }
+}
+
+/* 15-item Fractional Reasoning practice: benchmark mix 1.1 x2, 1.2 x4,
+   1.3 x2, 2.1 x4 (Emma's weakest area gets the most weight), 2.2 x3. */
+const FAST_FRACTION_PLAN = ["unitModel", "unitSet", "fractionModel",
+  "unitSum", "unitSumEntry", "trueStatements",
+  "wordForm", "numeralWord",
+  "compareSameDenominator", "compareSameNumerator", "plotFraction", "orderFractions",
+  "equivalentModel", "equivalentMulti", "equivalentTwoPart"];
+const QUIZ_PLAN = FAST_FRACTION_PLAN;
 function generateQuiz(rng) {
-  return shuffle(rng, QUIZ_PLAN).map((type) => makeQuestion(rng, type));
+  return shuffle(rng, FAST_FRACTION_PLAN).map((t) => makeFastFractionQuestion(rng, t));
+}
+
+/* ----- Full PM3 mock: the other three reporting categories -----
+   36 items total, 9 per category (the real PM3 is 35-40 items with each
+   category at 23-29%). Benchmarks follow the Grade 3 blueprint. */
+function makeFastOtherQuestion(rng, type) {
+  const name = pick(rng, NAMES);
+  const mc = (o) => fastQ(o);
+  switch (type) {
+    case "placeValue": {
+      const n = randInt(rng, 1200, 9899);
+      const digits = String(n).split("").map(Number);
+      const place = pick(rng, [0, 1, 2, 3]);
+      const names = ["thousands", "hundreds", "tens", "ones"];
+      const values = [1000, 100, 10, 1];
+      const correct = digits[place] * values[place];
+      const { choices, answerIndex } = makeChoices(rng, commas(correct),
+        [commas(digits[place]), commas(digits[place] * values[(place + 1) % 4]),
+         commas((digits[place] + 1) * values[place]), commas(n)]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.1.1",
+        skill: "Place value", prompt: `What is the value of the digit ${digits[place]} in the number ${commas(n)}?`,
+        choices, answerIndex, why: `The digit ${digits[place]} is in the ${names[place]} place, so its value is ${commas(correct)}.` });
+    }
+    case "expandedForm": {
+      const n = randInt(rng, 2100, 9899);
+      const [a, b, c, d] = String(n).split("").map(Number);
+      const correct = `${commas(a * 1000)} + ${b * 100} + ${c * 10} + ${d}`;
+      const { choices, answerIndex } = makeChoices(rng, correct, [
+        `${a} + ${b} + ${c} + ${d}`,
+        `${commas(a * 1000)} + ${b * 10} + ${c * 100} + ${d}`,
+        `${commas(a * 100)} + ${b * 100} + ${c * 10} + ${d}`]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.1.1",
+        skill: "Expanded form", prompt: `Which shows ${commas(n)} in expanded form?`,
+        choices, answerIndex, why: `${commas(n)} is ${a} thousands, ${b} hundreds, ${c} tens and ${d} ones: ${correct}.` });
+    }
+    case "compareWhole": {
+      const a = randInt(rng, 1200, 9800);
+      let b = a + pick(rng, [-300, -30, -3, 3, 30, 300]);
+      if (b === a) b += 10;
+      const correct = a > b ? `${commas(a)} > ${commas(b)}` : `${commas(a)} < ${commas(b)}`;
+      const { choices, answerIndex } = makeChoices(rng, correct, [
+        a > b ? `${commas(a)} < ${commas(b)}` : `${commas(a)} > ${commas(b)}`,
+        `${commas(a)} = ${commas(b)}`, `${commas(b)} = ${commas(a)}`]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.1.3",
+        skill: "Comparing whole numbers", prompt: `Which comparison is true?`,
+        choices, answerIndex, why: `Compare place by place from the left: ${correct}.` });
+    }
+    case "rounding": {
+      const n = randInt(rng, 120, 970);
+      const toHundred = rng() < 0.5;
+      const unit = toHundred ? 100 : 10;
+      const correct = Math.round(n / unit) * unit;
+      const { choices, answerIndex } = makeChoices(rng, commas(correct),
+        [commas(correct + unit), commas(correct - unit), commas(n)]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.1.4",
+        skill: "Rounding", prompt: `What is ${n} rounded to the nearest ${unit}?`,
+        choices, answerIndex,
+        why: `${n} is ${Math.abs(n - correct)} away from ${correct} and ${unit - Math.abs(n - correct)} away from the next multiple of ${unit}, so it rounds to ${correct}.` });
+    }
+    case "addSubWord": {
+      const a = randInt(rng, 240, 890), b = randInt(rng, 130, 480);
+      const subtract = rng() < 0.5;
+      const correct = subtract ? a - b : a + b;
+      const { choices, answerIndex } = makeChoices(rng, commas(correct),
+        [commas(correct + 10), commas(correct - 10), commas(subtract ? a + b : Math.abs(a - b)), commas(correct + 100)]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.2.1",
+        skill: "Adding and subtracting", meta: { a, b, subtract },
+        prompt: subtract
+          ? `A school library has ${commas(a)} books. Students check out ${commas(b)} books. How many books are left in the library?`
+          : `${name} collects ${commas(a)} bottle caps. A friend gives ${name} ${commas(b)} more. How many bottle caps does ${name} have now?`,
+        choices, answerIndex,
+        why: subtract ? `${commas(a)} − ${commas(b)} = ${commas(correct)}.` : `${commas(a)} + ${commas(b)} = ${commas(correct)}.` });
+    }
+    case "pattern": {
+      const start = randInt(rng, 3, 20), step = pick(rng, [3, 4, 5, 6, 7, 9, 10]);
+      const seq = [0, 1, 2, 3].map((i) => start + i * step);
+      const correct = start + 4 * step;
+      const { choices, answerIndex } = makeChoices(rng, String(correct),
+        [String(correct + step), String(correct - step), String(seq[3] + start)]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.AR.3.3",
+        skill: "Number patterns", prompt: `What is the next number in the pattern? ${seq.join(", ")}, ___`,
+        choices, answerIndex, why: `Each number increases by ${step}, so the next number is ${seq[3]} + ${step} = ${correct}.` });
+    }
+    case "evenOddMultiple": {
+      const base = pick(rng, [3, 4, 5, 6, 7, 8, 9]);
+      const correct = base * randInt(rng, 3, 12);
+      const distractors = [correct + 1, correct + 2, correct - 1].filter((x) => x % base !== 0);
+      const { choices, answerIndex } = makeChoices(rng, String(correct), distractors.map(String));
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.AR.3.2",
+        skill: "Multiples", prompt: `Which number is a multiple of ${base}?`,
+        choices, answerIndex, why: `${correct} = ${base} × ${correct / base}, so ${correct} is a multiple of ${base}.` });
+    }
+    case "composeNumber": {
+      const t = randInt(rng, 2, 8), h = randInt(rng, 12, 19), o = randInt(rng, 1, 9);
+      const correct = t * 1000 + h * 100 + o;
+      const { choices, answerIndex } = makeChoices(rng, commas(correct),
+        [commas(t * 1000 + (h - 10) * 100 + o), commas(correct + 100), commas(t * 100 + h * 10 + o)]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.1.2",
+        skill: "Composing numbers",
+        prompt: `A number is made of ${t} thousands, ${h} hundreds, and ${o} ones. What is the number?`,
+        choices, answerIndex,
+        why: `${t} thousands is ${commas(t * 1000)} and ${h} hundreds is ${commas(h * 100)}. Together with ${o} ones: ${commas(correct)}.` });
+    }
+    case "orderWhole": {
+      const nums = shuffle(rng, [randInt(rng, 1100, 3900), randInt(rng, 4100, 6900), randInt(rng, 7100, 9900)]);
+      const sorted = [...nums].sort((x, y) => x - y);
+      const fmt = (arr) => arr.map(commas).join(", ");
+      const { choices, answerIndex } = makeChoices(rng, fmt(sorted),
+        [fmt([...sorted].reverse()), fmt([sorted[1], sorted[0], sorted[2]]), fmt([sorted[0], sorted[2], sorted[1]])]);
+      return mc({ type, category: "Number Sense and Additive Reasoning", benchmark: "MA.3.NSO.1.3",
+        skill: "Ordering whole numbers",
+        prompt: `Which list shows the numbers in order from least to greatest?`,
+        choices, answerIndex, why: `Compare the thousands digits first: ${fmt(sorted)}.` });
+    }
+    case "multFactEntry": {
+      const a = randInt(rng, 3, 12), b = randInt(rng, 3, 12);
+      return mc({ type, format: "entry", category: "Number Sense and Multiplicative Reasoning",
+        benchmark: "MA.3.NSO.2.4", skill: "Multiplication facts",
+        prompt: `Enter the product: ${a} × ${b} = ___`,
+        entry: { kind: "number", answer: a * b }, meta: { a, b },
+        why: `${a} groups of ${b} is ${a * b}.` });
+    }
+    case "divisionFact": {
+      const b = randInt(rng, 3, 12), q = randInt(rng, 3, 12);
+      const { choices, answerIndex } = makeChoices(rng, String(q),
+        [String(q + 1), String(q - 1), String(b)]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.NSO.2.4",
+        skill: "Division facts", prompt: `What is ${b * q} ÷ ${b}?`,
+        choices, answerIndex, why: `Since ${b} × ${q} = ${b * q}, ${b * q} ÷ ${b} = ${q}.` });
+    }
+    case "missingFactor": {
+      const a = randInt(rng, 3, 12), q = randInt(rng, 3, 12);
+      const { choices, answerIndex } = makeChoices(rng, String(q),
+        [String(q + 2), String(Math.max(2, q - 2)), String(a)]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.AR.2.3",
+        skill: "Unknown numbers", prompt: `What number makes the equation true? ${a} × ___ = ${a * q}`,
+        choices, answerIndex, why: `${a} × ${q} = ${a * q}, so the missing factor is ${q}.` });
+    }
+    case "multiplyTens": {
+      const a = randInt(rng, 3, 9), mult = pick(rng, [10, 20, 30, 40, 60, 70, 80, 90, 200, 300, 400]);
+      const correct = a * mult;
+      const { choices, answerIndex } = makeChoices(rng, commas(correct),
+        [commas(correct * 10), commas(correct / 10), commas(a + mult)]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.NSO.2.3",
+        skill: "Multiplying by multiples of 10", prompt: `What is ${a} × ${mult}?`,
+        choices, answerIndex,
+        why: `${a} × ${mult / 10} tens is ${a * mult / 10} tens, which is ${commas(correct)}.` });
+    }
+    case "trueEquation": {
+      const a = randInt(rng, 3, 9), b = randInt(rng, 3, 9);
+      const correct = `${a} × ${b} = ${b} × ${a}`;
+      const { choices, answerIndex } = makeChoices(rng, correct, [
+        `${a} × ${b} = ${a} + ${b}`, `${a * b} ÷ ${a} = ${a}`, `${a} × ${b} = ${a * b + a}`]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.AR.2.2",
+        skill: "True equations", prompt: `Which equation is true?`,
+        choices, answerIndex,
+        why: `Changing the order of the factors does not change the product: both sides equal ${a * b}.` });
+    }
+    case "twoStepWord": {
+      const teams = randInt(rng, 3, 8), per = randInt(rng, 4, 11), extra = randInt(rng, 2, 9);
+      const correct = teams * per + extra;
+      const { choices, answerIndex } = makeChoices(rng, String(correct),
+        [String(teams * per), String(correct + teams), String(teams + per + extra)]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.AR.1.2",
+        skill: "Two-step word problems", meta: { teams, per, extra },
+        prompt: `There are ${teams} teams with ${per} players on each team. There are also ${extra} referees. How many people are there in all?`,
+        choices, answerIndex,
+        why: `${teams} × ${per} = ${teams * per} players, and ${teams * per} + ${extra} = ${correct} people in all.` });
+    }
+    case "areaArray": {
+      const r = randInt(rng, 3, 8), c = randInt(rng, 4, 9);
+      const { choices, answerIndex } = makeChoices(rng, String(r * c),
+        [String(r + c), String(r * c + r), String(2 * (r + c))]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.GR.2.2",
+        skill: "Area and multiplication", visual: { kind: "array", rows: r, cols: c },
+        prompt: `The array shows ${r} rows with ${c} squares in each row. How many squares are there in all?`,
+        choices, answerIndex, why: `${r} rows of ${c} is ${r} × ${c} = ${r * c} squares.` });
+    }
+    case "distributive": {
+      const a = randInt(rng, 3, 8), tens = pick(rng, [20, 30, 40, 50, 60]);
+      const ones = randInt(rng, 2, 8);
+      const correct = `(${a} × ${tens}) + (${a} × ${ones})`;
+      const { choices, answerIndex } = makeChoices(rng, correct, [
+        `(${a} × ${tens}) + ${ones}`, `${a} × ${tens} + ${a}`, `(${a} + ${tens}) × (${a} + ${ones})`]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.AR.1.1",
+        skill: "Distributive property",
+        prompt: `Which expression is equal to ${a} × ${tens + ones}?`,
+        choices, answerIndex,
+        why: `Break ${tens + ones} into ${tens} + ${ones}: ${a} × ${tens + ones} = ${correct} = ${a * (tens + ones)}.` });
+    }
+    case "divisionWord": {
+      const groups = randInt(rng, 3, 9), per = randInt(rng, 3, 11);
+      const total = groups * per;
+      const { choices, answerIndex } = makeChoices(rng, String(per),
+        [String(groups), String(per + 2), String(total - groups)]);
+      return mc({ type, category: "Number Sense and Multiplicative Reasoning", benchmark: "MA.3.AR.1.2",
+        skill: "Division word problems",
+        prompt: `${name} puts ${total} stickers equally into ${groups} notebooks. How many stickers are in each notebook?`,
+        choices, answerIndex,
+        why: `${total} ÷ ${groups} = ${per} stickers in each notebook.` });
+    }
+    case "perimeter": {
+      const w = randInt(rng, 4, 12), h = randInt(rng, 3, 9);
+      const correct = 2 * (w + h);
+      const { choices, answerIndex } = makeChoices(rng, `${correct} inches`,
+        [`${w * h} inches`, `${w + h} inches`, `${correct + 2} inches`]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.GR.2.3", skill: "Perimeter",
+        visual: { kind: "rectangle", w, h },
+        prompt: `A rectangle is ${w} inches long and ${h} inches wide. What is the perimeter of the rectangle?`,
+        choices, answerIndex,
+        why: `Perimeter is the distance around: ${w} + ${h} + ${w} + ${h} = ${correct} inches.` });
+    }
+    case "areaRect": {
+      const w = randInt(rng, 4, 12), h = randInt(rng, 3, 9);
+      const { choices, answerIndex } = makeChoices(rng, `${w * h} square units`,
+        [`${2 * (w + h)} square units`, `${w + h} square units`, `${w * h + w} square units`]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.GR.2.2", skill: "Area",
+        visual: { kind: "rectangle", w, h },
+        prompt: `What is the area of a rectangle that is ${w} units long and ${h} units wide?`,
+        choices, answerIndex,
+        why: `Area = length × width = ${w} × ${h} = ${w * h} square units.` });
+    }
+    case "elapsedTime": {
+      const startH = randInt(rng, 2, 5), startM = pick(rng, [0, 10, 15, 20, 30, 40, 45]);
+      const mins = pick(rng, [25, 35, 40, 50, 65, 75, 90]);
+      const endTotal = startH * 60 + startM + mins;
+      const end = `${Math.floor(endTotal / 60)}:${String(endTotal % 60).padStart(2, "0")}`;
+      const wrong = (delta) => { const t = endTotal + delta; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+      const { choices, answerIndex } = makeChoices(rng, end, [wrong(10), wrong(-10), wrong(60)]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.M.2.2", skill: "Elapsed time", meta: { startH, startM, mins },
+        prompt: `A movie starts at ${startH}:${String(startM).padStart(2, "0")} p.m. and lasts ${mins} minutes. At what time does the movie end?`,
+        choices, answerIndex,
+        why: `Counting forward ${mins} minutes from ${startH}:${String(startM).padStart(2, "0")} p.m. gives ${end} p.m.` });
+    }
+    case "dataChart": {
+      const labels = ["Apples", "Oranges", "Bananas", "Grapes"];
+      const values = labels.map(() => randInt(rng, 2, 14));
+      const maxI = values.indexOf(Math.max(...values));
+      const askMost = rng() < 0.5;
+      const target = askMost ? maxI : values.indexOf(Math.min(...values));
+      const { choices, answerIndex } = makeChoices(rng, labels[target],
+        labels.filter((_, i) => i !== target));
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.DP.1.2", skill: "Reading graphs",
+        visual: { kind: "dataChart", labels, values },
+        prompt: `The bar graph shows students' favorite fruits. Which fruit was chosen by the ${askMost ? "most" : "fewest"} students?`,
+        choices, answerIndex, meta: { values },
+        why: `The ${askMost ? "tallest" : "shortest"} bar is ${labels[target]} with ${values[target]} students.` });
+    }
+    case "dataDifference": {
+      const labels = ["Cats", "Dogs", "Fish", "Birds"];
+      const values = labels.map(() => randInt(rng, 3, 16));
+      const [i, j] = shuffle(rng, [0, 1, 2, 3]).slice(0, 2);
+      const correct = Math.abs(values[i] - values[j]);
+      const { choices, answerIndex } = makeChoices(rng, String(correct),
+        [String(values[i] + values[j]), String(correct + 2), String(Math.max(values[i], values[j]))]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.DP.1.2", skill: "Reading graphs",
+        visual: { kind: "dataChart", labels, values },
+        prompt: `The graph shows class pets. How many more students chose ${values[i] >= values[j] ? labels[i] : labels[j]} than ${values[i] >= values[j] ? labels[j] : labels[i]}?`,
+        choices, answerIndex, meta: { values },
+        why: `${Math.max(values[i], values[j])} − ${Math.min(values[i], values[j])} = ${correct} more students.` });
+    }
+    case "symmetry": {
+      const correct = pick(rng, ["A heart shape", "A square", "An isosceles triangle", "The letter A"]);
+      const { choices, answerIndex } = makeChoices(rng, correct,
+        ["A scalene triangle", "The letter F", "A slanted parallelogram"]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.GR.1.3", skill: "Symmetry",
+        prompt: `Which figure has at least one line of symmetry?`,
+        choices, answerIndex,
+        why: `${correct} can be folded along a line so the two halves match exactly.` });
+    }
+    case "quadrilateral": {
+      const correct = "It has 4 sides and 4 right angles.";
+      const { choices, answerIndex } = makeChoices(rng, correct, [
+        "It has 3 sides and 3 angles.",
+        "It has 4 sides and no right angles.",
+        "It has 5 sides and 5 angles."]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.GR.1.2", skill: "Quadrilaterals",
+        prompt: `Which statement is true about every rectangle?`,
+        choices, answerIndex,
+        why: `A rectangle is a quadrilateral with 4 sides and 4 square corners (right angles).` });
+    }
+    case "measurementTool": {
+      const scenarios = [
+        { q: "measure the length of a pencil", a: "A ruler", d: ["A thermometer", "A scale", "A measuring cup"] },
+        { q: "measure the temperature outside", a: "A thermometer", d: ["A ruler", "A clock", "A measuring cup"] },
+        { q: "measure how much water a bottle holds", a: "A measuring cup", d: ["A ruler", "A thermometer", "A scale"] },
+      ];
+      const s = pick(rng, scenarios);
+      const { choices, answerIndex } = makeChoices(rng, s.a, s.d);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.M.1.1", skill: "Measurement tools",
+        prompt: `Which tool is best to ${s.q}?`,
+        choices, answerIndex, why: `${s.a} is the tool made for that job.` });
+    }
+    case "compositeArea": {
+      const w = randInt(rng, 5, 9), h = randInt(rng, 3, 6), cutW = randInt(rng, 2, 3), cutH = randInt(rng, 1, 2);
+      const correct = w * h - cutW * cutH;
+      const { choices, answerIndex } = makeChoices(rng, `${correct} square units`,
+        [`${w * h} square units`, `${correct + cutW} square units`, `${2 * (w + h)} square units`]);
+      return mc({ type, category: "Geometric Reasoning, Measurement, and Data",
+        benchmark: "MA.3.GR.2.4", skill: "Area of composite figures", meta: { w, h, cutW, cutH },
+        prompt: `A figure is made by cutting a ${cutW}-by-${cutH} rectangle out of a ${w}-by-${h} rectangle. What is the area of the figure?`,
+        choices, answerIndex,
+        why: `The big rectangle has area ${w} × ${h} = ${w * h}. Subtract the cut-out ${cutW} × ${cutH} = ${cutW * cutH}: ${w * h} − ${cutW * cutH} = ${correct} square units.` });
+    }
+    default: throw new Error(`unknown FAST other type ${type}`);
+  }
+}
+
+const FAST_MOCK_PLANS = {
+  "Number Sense and Additive Reasoning":
+    ["placeValue", "expandedForm", "compareWhole", "rounding", "addSubWord",
+     "pattern", "evenOddMultiple", "composeNumber", "orderWhole"],
+  "Number Sense and Multiplicative Reasoning":
+    ["multFactEntry", "divisionFact", "missingFactor", "multiplyTens", "trueEquation",
+     "twoStepWord", "areaArray", "distributive", "divisionWord"],
+  "Geometric Reasoning, Measurement, and Data":
+    ["perimeter", "areaRect", "elapsedTime", "dataChart", "dataDifference",
+     "symmetry", "quadrilateral", "measurementTool", "compositeArea"],
+};
+/* 36-item full mock: 9 items per reporting category, like the PM3 blueprint. */
+function generateFullMock(rng) {
+  const fractions = shuffle(rng, FAST_FRACTION_PLAN).slice(0, 9)
+    .map((t) => makeFastFractionQuestion(rng, t));
+  const others = Object.values(FAST_MOCK_PLANS).flat()
+    .map((t) => makeFastOtherQuestion(rng, t));
+  return shuffle(rng, [...fractions, ...others]);
+}
+
+/* ----- answer handling for every FAST item format ----- */
+function isAnswered(q, a) {
+  if (a === null || a === undefined) return false;
+  switch (q.format) {
+    case "multi": return Array.isArray(a) && a.length > 0;
+    case "order": return Array.isArray(a) && a.length === q.choices.length;
+    case "entry": return q.entry.kind === "fraction"
+      ? Array.isArray(a) && a.every((x) => x !== "" && x !== null && !Number.isNaN(+x))
+      : a !== "" && !Number.isNaN(+a);
+    case "matching": return Array.isArray(a) && a.length === q.rows.length && a.every((x) => x !== null);
+    case "twoPart": return Array.isArray(a) && a.length === q.parts.length && a.every((x) => x !== null);
+    default: return true;
+  }
+}
+function isCorrectAnswer(q, a) {
+  if (!isAnswered(q, a)) return false;
+  switch (q.format) {
+    case "multi": case "order":
+      return a.length === q.answerIndices.length &&
+        (q.format === "order"
+          ? a.every((x, i) => x === q.answerIndices[i])
+          : [...a].sort().join() === [...q.answerIndices].sort().join());
+    case "entry": return q.entry.kind === "fraction"
+      ? +a[1] > 0 && sameValue([+a[0], +a[1]], q.entry.answer)
+      : +a === q.entry.answer;
+    case "model": return a === q.model.answer;
+    case "plot": return a === q.plot.answer;
+    case "matching": return q.rows.every((r, i) => a[i] === r.answer);
+    case "twoPart": return q.parts.every((p, i) => a[i] === p.answerIndex);
+    default: return a === q.answerIndex;
+  }
+}
+const choiceText = (c) => (Array.isArray(c) ? F(c[0], c[1]) : String(c));
+function correctAnswerText(q) {
+  switch (q.format) {
+    case "multi": case "order": return q.answerIndices.map((i) => choiceText(q.choices[i])).join(", ");
+    case "entry": return q.entry.kind === "fraction" ? F(...q.entry.answer) : String(q.entry.answer);
+    case "model": return `shade ${q.model.answer} of ${q.model.d} parts`;
+    case "plot": return F(q.plot.answer, q.plot.d);
+    case "matching": return q.rows.map((r) => (r.answer ? "True" : "False")).join(", ");
+    case "twoPart": return q.parts.map((p) => choiceText(p.choices[p.answerIndex])).join(" · ");
+    default: return choiceText(q.choices[q.answerIndex]);
+  }
+}
+function studentAnswerText(q, a) {
+  if (a === null || a === undefined || (Array.isArray(a) && a.length === 0)) return "no answer";
+  switch (q.format) {
+    case "multi": case "order": return a.map((i) => choiceText(q.choices[i])).join(", ");
+    case "entry": return q.entry.kind === "fraction" ? `${a[0]}/${a[1]}` : String(a);
+    case "model": return `shaded ${a} of ${q.model.d} parts`;
+    case "plot": return F(a, q.plot.d);
+    case "matching": return a.map((x) => (x === null ? "—" : x ? "True" : "False")).join(", ");
+    case "twoPart": return q.parts.map((p, i) => (a[i] === null ? "—" : choiceText(p.choices[a[i]]))).join(" · ");
+    default: return choiceText(q.choices[a]);
+  }
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { DENOMS, gcd, simplify, sameValue, makeRng, fractionChoices, makeQuestion, generateQuiz, QUIZ_PLAN };
+  module.exports = { DENOMS, FAST_DENOMS, gcd, simplify, sameValue, makeRng, fractionChoices,
+    makeQuestion, makeFastFractionQuestion, generateQuiz, generateFullMock,
+    QUIZ_PLAN, FAST_FRACTION_PLAN, isAnswered, isCorrectAnswer,
+    correctAnswerText, studentAnswerText };
 }
 
 /* ---------------- browser UI ---------------- */
@@ -272,7 +911,7 @@ const store = {
   save(s) { try { localStorage.setItem("fractionAdventure.v1", JSON.stringify(s)); } catch { /* private mode */ } },
 };
 const progress = Object.assign(
-  { done: {}, stars: 0, bestQuiz: null, bestExam: null, perfectGift: null }, store.load());
+  { done: {}, stars: 0, bestQuiz: null, bestExam: null, bestExams: null, perfectGift: null }, store.load());
 const QUIZ_TOTAL = QUIZ_PLAN.length;
 function bestExamText() {
   if (progress.bestExam) return `${progress.bestExam.score}/${progress.bestExam.total}`;
@@ -382,6 +1021,21 @@ function visualHTML(v) {
   if (v.kind === "pizza") return `<div class="stage"><div class="pizza-wrap">${pizzaSVG(v.n, v.d)}</div></div>`;
   if (v.kind === "bar") return `<div class="q-visual">${barHTML(v.n, v.d)}</div>`;
   if (v.kind === "numberLine") return `<div class="q-visual" style="padding-bottom:34px">${numberLineHTML(v.n, v.d)}</div>`;
+  if (v.kind === "array") return `<div class="array-grid" role="img" aria-label="Array of ${v.rows} rows and ${v.cols} columns"
+    style="grid-template-columns:repeat(${v.cols}, 26px)">
+    ${Array.from({ length: v.rows * v.cols }, () => `<span></span>`).join("")}</div>`;
+  if (v.kind === "rectangle") return `<div class="rect-visual" role="img"
+    aria-label="Rectangle ${v.w} by ${v.h}">
+    <span class="rect-w">${v.w}</span><div class="rect-box" style="width:${Math.min(320, v.w * 26)}px;height:${Math.min(200, v.h * 26)}px"></div>
+    <span class="rect-h">${v.h}</span></div>`;
+  if (v.kind === "dataChart") {
+    const max = Math.max(...v.values);
+    return `<div class="data-chart" role="img" aria-label="Bar graph: ${v.labels.map((l, i) => `${l} ${v.values[i]}`).join(", ")}">
+      ${v.labels.map((l, i) => `<div class="data-col">
+        <span class="data-val">${v.values[i]}</span>
+        <div class="data-bar" style="height:${Math.round((v.values[i] / max) * 130)}px"></div>
+        <span class="data-label">${l}</span></div>`).join("")}</div>`;
+  }
   if (v.kind === "counters") return `<div class="counters" role="img" aria-label="${v.total} stars">
     ${Array.from({ length: v.total }, (_, i) => `<span class="${i < v.highlighted ? "on" : ""}">⭐</span>`).join("")}</div>`;
   if (v.kind === "twoBars") {
@@ -788,7 +1442,7 @@ const lessonRenderers = [
         $$("#missionBox .choice", root).forEach((b) => { b.disabled = true; });
         if (round >= NEED) {
           $("#roundInfo", root).textContent = `(${NEED} of ${NEED} done)`;
-          setFeedback(root, "good", "🏆 Fraction hero!", `${question.why} You finished every lesson — the Exam Quiz is waiting for you! 🎓`);
+          setFeedback(root, "good", "🏆 Fraction hero!", `${question.why} You finished every lesson — the FAST PM3 Practice is waiting for you! 🎓`);
           complete();
         } else {
           setFeedback(root, "good", "✅ Exactly!", `${question.why} One more…`);
@@ -1087,7 +1741,7 @@ const lessonRenderers = [
         $$("#missionBox .choice", root).forEach((b) => { b.disabled = true; });
         if (round >= NEED) {
           $("#roundInfo", root).textContent = `(${NEED} of ${NEED} done)`;
-          setFeedback(root, "good", "🏆 Fraction mathematician!", `${question.why} You finished every mission — the Exam Quiz now has 15 questions and a mystery gift for a perfect score! 🎁`);
+          setFeedback(root, "good", "🏆 Fraction mathematician!", `${question.why} You finished every mission — the FAST PM3 Practice — fractions test or full mock — is waiting, with a mystery gift for a perfect score! 🎁`);
           complete();
         } else {
           setFeedback(root, "good", "✅ Exactly!", `${question.why} Next…`);
@@ -1143,10 +1797,10 @@ function showMap() {
         </button>`).join("")}
       <button type="button" class="level-card quiz-card" data-quiz="1" style="animation-delay:.45s">
         <span class="num" style="background:var(--sun);color:var(--ink)">🎓</span>
-        ${bestExamText() ? `<span class="done-badge" title="Best score">🏅 ${bestExamText()}</span>` : ""}
-        <span class="icon">📝</span><h2>Exam Quiz</h2>
-        <p>${QUIZ_TOTAL} random questions, just like a real test — no hints until the end. New questions every time!
-        ${progress.perfectGift ? "Your perfect-score gift is on the dashboard above 🎁" : `Get all ${QUIZ_TOTAL} right to unlock a mystery gift 🎁`}</p>
+        ${bestForMode("fractions") || bestForMode("full") ? `<span class="done-badge" title="Best fractions score">🏅 ${bestForMode("fractions") || bestForMode("full")}</span>` : ""}
+        <span class="icon">📝</span><h2>FAST PM3 Practice</h2>
+        <p>Florida-style end-of-year practice: a 15-question fractions test, or a full 36-question mock across all four categories.
+        ${progress.perfectGift ? "Your perfect-score gift is on the dashboard above 🎁" : "Get every question right to unlock a mystery gift 🎁"}</p>
       </button>
     </section>`;
   app.removeEventListener("click", mapClick);
@@ -1182,7 +1836,7 @@ function showLesson(idx) {
     confetti(60);
     const next = idx + 1 < LESSONS.length
       ? `<button type="button" class="btn" id="nextBtn">Next mission: ${LESSONS[idx + 1].title} ➜</button>`
-      : `<button type="button" class="btn grape" id="nextBtn">🎓 Take the Exam Quiz!</button>`;
+      : `<button type="button" class="btn grape" id="nextBtn">🎓 Take the FAST PM3 Practice!</button>`;
     $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">Back to map 🗺️</button>`;
     $("#nextBtn").addEventListener("click", () =>
       idx + 1 < LESSONS.length ? showLesson(idx + 1) : showQuizIntro());
@@ -1192,49 +1846,85 @@ function showLesson(idx) {
   scrollTop();
 }
 
-/* ---------------- exam quiz ---------------- */
+/* ---------------- FAST PM3-style exam ---------------- */
 const SKILL_TO_LESSON = {
-  "Parts of a whole": 0, "Unit fractions": 1, "Number line": 2,
-  "Equivalent fractions": 3, "Comparing fractions": 4, "Comparing to 1/2": 4,
-  "Fractions and wholes": 5, "Word problems": 5, "Fraction sense": 6,
-  "Missing-piece trick": 7, "Simplifying": 7, "Butterfly trick": 8,
-  "Fraction of a group": 9, "Adding fractions": 9,
+  "Unit fractions": 1, "Representing fractions": 3, "Fractions as unit-fraction sums": 5,
+  "Fractions greater than one": 5, "Fraction word form": 3, "Comparing fractions": 4,
+  "Fractions on a number line": 2, "Ordering fractions": 4, "Equivalent fractions": 3,
 };
 let quiz = null;
+const EXAM_MODES = {
+  fractions: { title: "FAST Fractions Practice", icon: "🍕", total: 15,
+    blurb: "The Fractional Reasoning slice of the real test: 15 questions across all five fraction benchmarks (MA.3.FR.1.1–2.2), in real FAST formats.",
+    pace: "Aim for about 25 minutes — the pace of the real PM3." },
+  full: { title: "FAST PM3 Full Mock", icon: "🎓", total: 36,
+    blurb: "A full end-of-year mock: 36 questions, 9 from each of the four reporting categories, just like the real blueprint (35–40 questions).",
+    pace: "The real PM3 allows up to 100 minutes. Take breaks between sittings if you need to — just don't peek at answers!" },
+};
+function bestForMode(mode) {
+  const best = (progress.bestExams && progress.bestExams[mode]) ||
+    (mode === "fractions" ? progress.bestExam : null);
+  return best ? `${best.score}/${best.total}` : null;
+}
+/* Render a prompt with stacked fractions (prompts are plain text). */
+function promptHTML(text) {
+  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return escaped.replace(/(\d+)\/(\d+)/g, (_, n, d) => fracHTML(n, d));
+}
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+function examChoiceHTML(c, i, selected, multi = false) {
+  return `<button type="button" class="choice exam-choice${selected ? " selected" : ""}"
+    data-i="${i}" aria-pressed="${selected}">
+    <span class="choice-letter">${LETTERS[i]}</span>
+    <span class="choice-body">${Array.isArray(c) ? fracHTML(c[0], c[1]) : promptHTML(String(c))}</span>
+    ${multi ? `<span class="choice-check">${selected ? "☑" : "☐"}</span>` : ""}
+  </button>`;
+}
 
 function showQuizIntro() {
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
         <button type="button" class="back-btn" id="backBtn">🗺️ Map</button>
-        <h1>🎓 Exam Quiz</h1>
+        <h1>🎓 FAST PM3 Practice</h1>
       </div>
       <div class="card">
-        ${mascot(`This is like a <strong>real test</strong>: <strong>${QUIZ_TOTAL} questions</strong>, picked at random — including fraction-sense, trick and butterfly questions. No hints while you work, but you can go back and change answers before you finish. At the end I'll explain every answer. And if you get <strong>every single one right</strong>… there's a mystery gift 🎁`)}
-        ${bestExamText() ? `<p class="big-text" style="text-align:center">Your best score so far: <strong>${bestExamText()}</strong> 🏅 Can you beat it?</p>` : ""}
-        <div class="btn-row" style="justify-content:center">
-          <button type="button" class="btn grape" id="startBtn" style="font-size:1.35rem;padding:18px 42px">Start the quiz 🚀</button>
+        ${mascot(`This is built like Florida's real end-of-year test, the <strong>FAST PM3</strong>: questions in the same formats (multiple choice A–D, select-all, dropdowns, typing answers, shading models, plotting points), no calculator, and no hints until the end. You can flag questions 🚩 and go back to change answers. Get <strong>every question right</strong> to earn the mystery gift 🎁`)}
+        <div class="mode-grid">
+          ${Object.entries(EXAM_MODES).map(([mode, m]) => `
+            <button type="button" class="mode-card" data-mode="${mode}">
+              <span class="mode-icon">${m.icon}</span>
+              <strong>${m.title}</strong>
+              <span>${m.blurb}</span>
+              <small>${m.pace}${bestForMode(mode) ? ` Best so far: 🏅 ${bestForMode(mode)}.` : ""}</small>
+            </button>`).join("")}
         </div>
+        <p class="big-text" style="text-align:center">📝 Tip from the real test: you get blank scratch paper — grab some! Drawing number lines and models is a superpower.</p>
       </div>
     </section>`;
   $("#backBtn").addEventListener("click", showMap);
-  $("#startBtn").addEventListener("click", startQuiz);
+  $$("[data-mode]").forEach((b) => b.addEventListener("click", () => startQuiz(b.dataset.mode)));
   scrollTop();
 }
 
-function startQuiz() {
-  quiz = { questions: generateQuiz(rng), answers: Array(QUIZ_TOTAL).fill(null), current: 0, startedAt: Date.now(), timerId: null };
+function startQuiz(mode = "fractions") {
+  const questions = mode === "full" ? generateFullMock(rng) : generateQuiz(rng);
+  quiz = { mode, questions, answers: Array(questions.length).fill(null),
+    flags: Array(questions.length).fill(false),
+    current: 0, startedAt: Date.now(), timerId: null };
+  trySubmit.warned = false;
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
         <button type="button" class="back-btn" id="quitBtn">🗺️ Map</button>
-        <h1>🎓 Exam Quiz</h1>
+        <h1>${EXAM_MODES[mode].icon} ${EXAM_MODES[mode].title}</h1>
         <span class="timer" id="timer">⏱ 0:00</span>
       </div>
-      <div class="card">
+      <div class="card exam-card">
         <div class="quiz-top">
           <strong id="qCounter"></strong>
           <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          <button type="button" class="btn ghost flag-btn" id="flagBtn">🚩 Flag</button>
         </div>
         <div class="q-dots" id="qDots"></div>
         <div id="qBody"></div>
@@ -1248,7 +1938,12 @@ function startQuiz() {
     </section>`;
   $("#quitBtn").addEventListener("click", () => { stopTimer(); showMap(); });
   $("#prevBtn").addEventListener("click", () => { if (quiz.current > 0) { quiz.current--; drawQuestion(); } });
-  $("#nextBtn").addEventListener("click", () => { if (quiz.current < QUIZ_TOTAL - 1) { quiz.current++; drawQuestion(); } });
+  $("#nextBtn").addEventListener("click", () => {
+    if (quiz.current < quiz.questions.length - 1) { quiz.current++; drawQuestion(); }
+  });
+  $("#flagBtn").addEventListener("click", () => {
+    quiz.flags[quiz.current] = !quiz.flags[quiz.current]; drawQuestion();
+  });
   $("#submitBtn").addEventListener("click", trySubmit);
   quiz.timerId = setInterval(() => {
     const s = Math.floor((Date.now() - quiz.startedAt) / 1000);
@@ -1258,42 +1953,178 @@ function startQuiz() {
 }
 const stopTimer = () => { if (quiz && quiz.timerId) clearInterval(quiz.timerId); };
 
+function plotLineHTML(q, answer) {
+  const { d, max } = q.plot;
+  const ticks = Array.from({ length: max * d + 1 }, (_, i) => {
+    const whole = i % d === 0;
+    return `<button type="button" class="plot-tick${whole ? " whole" : ""}${answer === i ? " chosen" : ""}"
+      data-tick="${i}" style="left:${(i / (max * d)) * 100}%"
+      aria-label="Point at ${i} of ${d} parts">${whole ? `<span class="plot-label">${i / d}</span>` : ""}</button>`;
+  }).join("");
+  return `<div class="plot-line"><div class="plot-axis"></div>${ticks}
+    ${answer !== null && answer !== undefined ? `<div class="plot-point" style="left:${(answer / (max * d)) * 100}%">📍</div>` : ""}</div>`;
+}
+
+function questionBodyHTML(q, answer) {
+  const head = `<p class="q-text">${promptHTML(q.prompt)}</p>${visualHTML(q.visual)}`;
+  switch (q.format) {
+    case "multi":
+      return `${head}<div class="choices exam-choices" id="qChoices">
+        ${q.choices.map((c, i) => examChoiceHTML(c, i, Array.isArray(answer) && answer.includes(i), true)).join("")}</div>
+        <p class="exam-hint">Select exactly ${q.answerIndices.length} answers.</p>`;
+    case "dropdown":
+      return `${head}<div class="dropdown-row"><select id="qDropdown" class="exam-select" aria-label="Select your answer">
+        <option value="">Select…</option>
+        ${q.choices.map((c, i) => `<option value="${i}"${answer === i ? " selected" : ""}>${choiceText(c)}</option>`).join("")}
+        </select></div>`;
+    case "entry":
+      return q.entry.kind === "fraction"
+        ? `${head}<div class="entry-frac">
+            <input id="entryN" inputmode="numeric" autocomplete="off" aria-label="Numerator"
+              value="${Array.isArray(answer) ? answer[0] : ""}">
+            <span class="entry-bar"></span>
+            <input id="entryD" inputmode="numeric" autocomplete="off" aria-label="Denominator"
+              value="${Array.isArray(answer) ? answer[1] : ""}"></div>`
+        : `${head}<div class="dropdown-row"><input id="entryNum" class="exam-entry" inputmode="numeric"
+            autocomplete="off" aria-label="Enter your answer" value="${answer ?? ""}"></div>`;
+    case "model": {
+      const shaded = answer ?? 0;
+      return `${head}<div class="q-visual"><div class="bar" role="group" aria-label="Shade the fraction model">
+        ${Array.from({ length: q.model.d }, (_, i) =>
+          `<button type="button" class="cell${i < shaded ? " on" : ""}" data-cell="${i}"
+            aria-label="Part ${i + 1} of ${q.model.d}"></button>`).join("")}</div>
+        <div class="bar-label"><span>0</span><span>${shaded} of ${q.model.d} shaded</span><span>1 whole</span></div></div>`;
+    }
+    case "plot":
+      return `${head}<div class="q-visual plot-wrap">${plotLineHTML(q, answer)}</div>`;
+    case "order": {
+      const chosen = Array.isArray(answer) ? answer : [];
+      return `${head}
+        <div class="order-answer">${chosen.length
+          ? chosen.map((i) => `<span class="order-chip">${choiceText(q.choices[i])}</span>`).join('<span class="order-arrow">→</span>')
+          : `<span class="exam-hint">Click the fractions below in order…</span>`}</div>
+        <div class="choices exam-choices" id="qChoices">
+        ${q.choices.map((c, i) => examChoiceHTML(c, i, chosen.includes(i))).join("")}</div>
+        <div class="btn-row"><button type="button" class="btn ghost" id="orderReset">Start over ↺</button></div>`;
+    }
+    case "matching":
+      return `${head}<table class="match-table"><thead><tr><th>Statement</th><th>True</th><th>False</th></tr></thead>
+        <tbody>${q.rows.map((r, i) => `<tr><td>${promptHTML(r.label)}</td>
+          ${[true, false].map((v) => `<td><button type="button" class="match-btn${Array.isArray(answer) && answer[i] === v ? " selected" : ""}"
+            data-row="${i}" data-val="${v}" aria-label="${v} for statement ${i + 1}">${v ? "✔" : "✘"}</button></td>`).join("")}
+          </tr>`).join("")}</tbody></table>`;
+    case "twoPart":
+      return `${head}${q.parts.map((part, pi) => `
+        <div class="two-part"><p class="q-text part-prompt">${promptHTML(part.prompt)}</p>
+        <div class="choices exam-choices" data-part="${pi}">
+          ${part.choices.map((c, i) => examChoiceHTML(c, i, Array.isArray(answer) && answer[pi] === i)).join("")}
+        </div></div>`).join("")}`;
+    default: // mc
+      return `${head}<div class="choices exam-choices" id="qChoices">
+        ${q.choices.map((c, i) => examChoiceHTML(c, i, answer === i)).join("")}</div>`;
+  }
+}
+
 function drawQuestion() {
+  const total = quiz.questions.length;
   const q = quiz.questions[quiz.current];
-  const answered = quiz.answers.filter((a) => a !== null).length;
-  $("#qCounter").textContent = `Question ${quiz.current + 1} of ${QUIZ_TOTAL}`;
-  $("#progressFill").style.width = `${(answered / QUIZ_TOTAL) * 100}%`;
-  $("#qDots").innerHTML = quiz.questions.map((_, i) =>
-    `<button type="button" class="q-dot${i === quiz.current ? " current" : ""}${quiz.answers[i] !== null ? " answered" : ""}"
-      data-q="${i}" aria-label="Go to question ${i + 1}${quiz.answers[i] !== null ? ", answered" : ""}">${i + 1}</button>`).join("");
-  $("#qBody").innerHTML = `
-    <p class="q-text">${q.prompt}</p>
-    ${visualHTML(q.visual)}
-    <div class="choices" id="qChoices">
-      ${q.choices.map((c, i) => `<button type="button" class="choice${quiz.answers[quiz.current] === i ? " selected" : ""}" data-i="${i}">${choiceLabel(c)}</button>`).join("")}
-    </div>`;
+  const answered = quiz.questions.filter((qq, i) => isAnswered(qq, quiz.answers[i])).length;
+  $("#qCounter").textContent = `Question ${quiz.current + 1} of ${total}`;
+  $("#progressFill").style.width = `${(answered / total) * 100}%`;
+  $("#flagBtn").textContent = quiz.flags[quiz.current] ? "🚩 Flagged" : "🏳️ Flag";
+  $("#flagBtn").classList.toggle("flagged", quiz.flags[quiz.current]);
+  $("#qDots").innerHTML = quiz.questions.map((qq, i) =>
+    `<button type="button" class="q-dot${i === quiz.current ? " current" : ""}${isAnswered(qq, quiz.answers[i]) ? " answered" : ""}${quiz.flags[i] ? " flagged" : ""}"
+      data-q="${i}" aria-label="Go to question ${i + 1}${isAnswered(qq, quiz.answers[i]) ? ", answered" : ""}${quiz.flags[i] ? ", flagged" : ""}">${i + 1}</button>`).join("");
+  $("#qBody").innerHTML = questionBodyHTML(q, quiz.answers[quiz.current]);
   $("#prevBtn").disabled = quiz.current === 0;
-  $("#nextBtn").disabled = quiz.current === QUIZ_TOTAL - 1;
+  $("#nextBtn").disabled = quiz.current === total - 1;
   $("#submitWarn").innerHTML = "";
-  $$("#qDots .q-dot").forEach((dot) => dot.addEventListener("click", () => { quiz.current = +dot.dataset.q; drawQuestion(); }));
-  $$("#qChoices .choice").forEach((btn) => btn.addEventListener("click", () => {
-    const answeredAt = quiz.current;
-    quiz.answers[answeredAt] = +btn.dataset.i;
-    beep(620, .07);
-    drawQuestion();
-    // gentle auto-advance, like turning a test page — only if still on that question
-    if (answeredAt < QUIZ_TOTAL - 1) setTimeout(() => {
-      if (quiz && quiz.current === answeredAt && $("#qChoices")) { quiz.current++; drawQuestion(); }
-    }, 350);
+  $$("#qDots .q-dot").forEach((dot) => dot.addEventListener("click", () => {
+    quiz.current = +dot.dataset.q; drawQuestion();
   }));
+  bindQuestionInputs(q);
+}
+
+function setAnswer(value, redraw = true) {
+  quiz.answers[quiz.current] = value;
+  beep(620, .07);
+  if (redraw) drawQuestion();
+  else { // refresh dots/progress without stealing focus from an input
+    const total = quiz.questions.length;
+    const answered = quiz.questions.filter((qq, i) => isAnswered(qq, quiz.answers[i])).length;
+    $("#progressFill").style.width = `${(answered / total) * 100}%`;
+  }
+}
+
+function bindQuestionInputs(q) {
+  const answer = quiz.answers[quiz.current];
+  if (q.format === "mc") {
+    $$("#qChoices .choice").forEach((btn) => btn.addEventListener("click", () => setAnswer(+btn.dataset.i)));
+  } else if (q.format === "multi") {
+    $$("#qChoices .choice").forEach((btn) => btn.addEventListener("click", () => {
+      const cur = new Set(Array.isArray(answer) ? answer : []);
+      const i = +btn.dataset.i;
+      cur.has(i) ? cur.delete(i) : cur.add(i);
+      setAnswer([...cur]);
+    }));
+  } else if (q.format === "dropdown") {
+    $("#qDropdown").addEventListener("change", (e) =>
+      setAnswer(e.target.value === "" ? null : +e.target.value));
+  } else if (q.format === "entry") {
+    if (q.entry.kind === "fraction") {
+      const read = () => setAnswer([$("#entryN").value.trim(), $("#entryD").value.trim()], false);
+      $("#entryN").addEventListener("input", read);
+      $("#entryD").addEventListener("input", read);
+    } else {
+      $("#entryNum").addEventListener("input", (e) => setAnswer(e.target.value.trim(), false));
+    }
+  } else if (q.format === "model") {
+    $$("#qBody [data-cell]").forEach((cell) => cell.addEventListener("click", () => {
+      const i = +cell.dataset.cell;
+      setAnswer(answer === i + 1 ? i : i + 1); // click the edge again to unshade one
+    }));
+  } else if (q.format === "plot") {
+    $$("#qBody [data-tick]").forEach((tick) => tick.addEventListener("click", () =>
+      setAnswer(+tick.dataset.tick)));
+  } else if (q.format === "order") {
+    $$("#qChoices .choice").forEach((btn) => btn.addEventListener("click", () => {
+      const cur = Array.isArray(answer) ? [...answer] : [];
+      const i = +btn.dataset.i;
+      if (!cur.includes(i) && cur.length < q.choices.length) cur.push(i);
+      setAnswer(cur);
+    }));
+    const reset = $("#orderReset");
+    if (reset) reset.addEventListener("click", () => setAnswer([]));
+  } else if (q.format === "matching") {
+    $$("#qBody .match-btn").forEach((btn) => btn.addEventListener("click", () => {
+      const cur = Array.isArray(answer) ? [...answer] : Array(q.rows.length).fill(null);
+      cur[+btn.dataset.row] = btn.dataset.val === "true";
+      setAnswer(cur);
+    }));
+  } else if (q.format === "twoPart") {
+    $$("#qBody [data-part]").forEach((group) => {
+      const pi = +group.dataset.part;
+      $$(".choice", group).forEach((btn) => btn.addEventListener("click", () => {
+        const cur = Array.isArray(answer) ? [...answer] : Array(q.parts.length).fill(null);
+        cur[pi] = +btn.dataset.i;
+        setAnswer(cur);
+      }));
+    });
+  }
 }
 
 function trySubmit() {
-  const missing = quiz.answers.map((a, i) => (a === null ? i + 1 : null)).filter(Boolean);
-  if (missing.length && !trySubmit.warned) {
+  const missing = quiz.questions
+    .map((q, i) => (isAnswered(q, quiz.answers[i]) ? null : i + 1)).filter(Boolean);
+  const flagged = quiz.flags.map((f, i) => (f ? i + 1 : null)).filter(Boolean);
+  if ((missing.length || flagged.length) && !trySubmit.warned) {
     trySubmit.warned = true;
-    $("#submitWarn").innerHTML = feedbackHTML("try", "✋ Wait — some questions are empty!",
-      `Question${missing.length > 1 ? "s" : ""} ${missing.join(", ")} still need${missing.length > 1 ? "" : "s"} an answer. Tap a number above to jump there, or press Finish again to hand it in anyway.`);
+    const bits = [];
+    if (missing.length) bits.push(`Question${missing.length > 1 ? "s" : ""} ${missing.join(", ")} still need${missing.length > 1 ? "" : "s"} an answer.`);
+    if (flagged.length) bits.push(`You flagged question${flagged.length > 1 ? "s" : ""} ${flagged.join(", ")} to review.`);
+    $("#submitWarn").innerHTML = feedbackHTML("try", "✋ Before you hand it in…",
+      `${bits.join(" ")} Tap a number above to jump there, or press Finish again to hand it in anyway.`);
     soundTry();
     return;
   }
@@ -1305,10 +2136,11 @@ function finishQuiz() {
   stopTimer();
   const seconds = Math.round((Date.now() - quiz.startedAt) / 1000);
   const total = quiz.questions.length;
-  const score = quiz.questions.filter((q, i) => quiz.answers[i] === q.answerIndex).length;
+  const score = quiz.questions.filter((q, i) => isCorrectAnswer(q, quiz.answers[i])).length;
   const perfect = score === total;
-  if (!progress.bestExam || score > progress.bestExam.score) {
-    progress.bestExam = { score, total };
+  progress.bestExams = progress.bestExams || {};
+  if (!progress.bestExams[quiz.mode] || score > progress.bestExams[quiz.mode].score) {
+    progress.bestExams[quiz.mode] = { score, total };
   }
   if (perfect) {
     progress.perfectGift = {
@@ -1317,22 +2149,36 @@ function finishQuiz() {
     };
   }
   store.save(progress);
-  awardStars(score + (perfect ? 10 : 0)); // perfect score earns bonus stars
+  awardStars(score + (perfect ? 10 : 0));
   if (perfect) { confetti(220); soundGood(); setTimeout(() => confetti(140), 700); }
   else if (score / total >= 0.7) { confetti(140); soundGood(); }
   const stars = score / total >= 0.9 ? "⭐⭐⭐" : score / total >= 0.7 ? "⭐⭐" : score / total >= 0.45 ? "⭐" : "🌱";
   const cheer = perfect ? "PERFECT SCORE! Every single question! You unlocked the mystery gift! 🎁👑"
-    : score / total >= 0.8 ? "Amazing work, fraction detective! 🎉"
-    : score / total >= 0.6 ? "Great job! A little more practice and you'll be unstoppable 💪"
-    : score / total >= 0.4 ? "Good effort! Look at the explanations below — that's where the learning happens 🌱"
+    : score / total >= 0.8 ? "Amazing work — that's strong PM3 territory! 🎉"
+    : score / total >= 0.6 ? "Great job! Check the breakdown below to see what to practice next 💪"
+    : score / total >= 0.4 ? "Good effort! The explanations below are where the learning happens 🌱"
     : "Every expert started somewhere. Read the explanations, replay a mission, and try again — you've got this! 🦊";
+  // breakdown by reporting category and by benchmark
+  const byCategory = {}, byBenchmark = {};
+  quiz.questions.forEach((q, i) => {
+    const ok = isCorrectAnswer(q, quiz.answers[i]);
+    for (const [map, key] of [[byCategory, q.category], [byBenchmark, q.benchmark]]) {
+      map[key] = map[key] || { right: 0, total: 0 };
+      map[key].total++; if (ok) map[key].right++;
+    }
+  });
+  const breakdownRows = (map) => Object.entries(map).map(([key, v]) => `
+    <div class="breakdown-row"><span>${key}</span>
+      <span class="breakdown-bar"><span style="width:${(v.right / v.total) * 100}%"></span></span>
+      <strong>${v.right}/${v.total}</strong></div>`).join("");
   const missedSkills = [...new Set(quiz.questions
-    .filter((q, i) => quiz.answers[i] !== q.answerIndex).map((q) => q.skill))];
+    .filter((q, i) => !isCorrectAnswer(q, quiz.answers[i]) && SKILL_TO_LESSON[q.skill] !== undefined)
+    .map((q) => q.skill))];
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
         <button type="button" class="back-btn" id="backBtn">🗺️ Map</button>
-        <h1>🎓 Quiz Results</h1>
+        <h1>${EXAM_MODES[quiz.mode].icon} ${EXAM_MODES[quiz.mode].title} — Results</h1>
       </div>
       <div class="card">
         <div class="score-hero">
@@ -1341,31 +2187,38 @@ function finishQuiz() {
           <h2>${score} out of ${total}</h2>
           <p class="big-text">${cheer}</p>
           ${perfect ? giftHTML("giftResults") : ""}
-          <p>⏱ Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Best score: ${bestExamText()}</p>
+          <p>⏱ Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Best score: ${bestForMode(quiz.mode)}</p>
         </div>
+        <h3>📊 By reporting category</h3>
+        ${breakdownRows(byCategory)}
+        <h3>🎯 By benchmark</h3>
+        ${breakdownRows(byBenchmark)}
         ${missedSkills.length ? `<p class="big-text" style="text-align:center">Want to get stronger? Replay:
           ${missedSkills.map((s) => `<button type="button" class="chip" data-practice="${SKILL_TO_LESSON[s]}">${LESSONS[SKILL_TO_LESSON[s]].icon} ${s}</button>`).join(" ")}</p>` : ""}
         <div class="btn-row" style="justify-content:center">
-          <button type="button" class="btn grape" id="againBtn">New quiz, new questions 🎲</button>
+          <button type="button" class="btn grape" id="againBtn">New test, new questions 🎲</button>
+          <button type="button" class="btn ghost" id="modesBtn">Choose a test 📝</button>
           <button type="button" class="btn ghost" id="mapBtn">Back to map 🗺️</button>
         </div>
       </div>
       <div class="card">
         <h2>🔍 Review every question</h2>
         ${quiz.questions.map((q, i) => {
-          const ok = quiz.answers[i] === q.answerIndex;
-          const mine = quiz.answers[i] === null ? "no answer" : choiceLabel(q.choices[quiz.answers[i]]);
+          const ok = isCorrectAnswer(q, quiz.answers[i]);
           return `<div class="review-item ${ok ? "ok" : "miss"}">
-            <div class="r-q">${ok ? "✅" : "❌"} ${i + 1}. ${q.prompt}</div>
+            <div class="r-q">${ok ? "✅" : "❌"} ${i + 1}. ${promptHTML(q.prompt)}
+              <span class="benchmark-tag">${q.benchmark} · ${q.category}</span></div>
+            ${q.format === "twoPart" ? q.parts.map((p) => `<p class="r-part">${promptHTML(p.prompt)}</p>`).join("") : ""}
             ${visualHTML(q.visual)}
-            <div class="r-why">Your answer: <strong>${mine}</strong>${ok ? "" : ` · Correct answer: <strong>${choiceLabel(q.choices[q.answerIndex])}</strong>`}<br>${q.why}</div>
+            <div class="r-why">Your answer: <strong>${promptHTML(studentAnswerText(q, quiz.answers[i]))}</strong>${ok ? "" : ` · Correct answer: <strong>${promptHTML(correctAnswerText(q))}</strong>`}<br>${promptHTML(q.why)}</div>
           </div>`;
         }).join("")}
       </div>
     </section>`;
   $("#backBtn").addEventListener("click", showMap);
   $("#mapBtn").addEventListener("click", showMap);
-  $("#againBtn").addEventListener("click", startQuiz);
+  $("#modesBtn").addEventListener("click", showQuizIntro);
+  $("#againBtn").addEventListener("click", () => startQuiz(quiz.mode));
   const giftBtn = $("#giftResults");
   if (giftBtn) giftBtn.addEventListener("click", () => { confetti(160); soundGood(); });
   $$("[data-practice]").forEach((b) => b.addEventListener("click", () => showLesson(+b.dataset.practice)));
