@@ -110,6 +110,55 @@ tool can guarantee a real-test level — but the estimate now means
 something defensible. An explained review of every item follows, with
 drill and mission links for missed skills.
 
+## 📚 FAST ELA Reading PM3 Practice
+
+Florida's Grade 3 reading test is **FAST ELA Reading**: computer-adaptive
+**between passage sets** (not item by item like Math), 36–40 items in
+90 minutes at PM1/PM2 and 120 minutes at PM3, 50/50 fiction and
+informational texts of roughly 100–700 words. Three reporting
+categories: Reading Prose and Poetry (25–35%), Reading Informational
+Text (25–35%), and Reading Across Genres & Vocabulary (35–50%),
+covering 13 B.E.S.T. benchmarks. Full research and build plan:
+[`docs/FAST-Grade-3-Reading-Research.md`](docs/FAST-Grade-3-Reading-Research.md).
+
+- **📖 FAST Reading Practice (18–20 items)** — two passage sets, one
+  literary and one informational. Practice score only; a half test
+  does not estimate a FAST level.
+- **📚 FAST Reading PM3 Full Mock (38 items)** — four passage sets
+  like the released form (a story, a poem with a story, an article
+  with text features, and paired texts by two authors), one sitting
+  with a 120-minute countdown, pause/resume. Category mix by
+  construction: 10 / 11 / 17, inside the blueprint ranges, with
+  extra weight on theme, character perspectives, figurative
+  language, comparing two authors, and context clues. Every
+  benchmark appears.
+- **🎯 Reading Benchmark Drills (5 items)** — one ELA benchmark at a
+  time from the parent view (weakest first) or the drill picker;
+  each item carries its passage.
+
+The bank has **16 original passage sets** (4 slots × difficulty tiers
+2–5, tier = text complexity and explicitness following the
+achievement-level descriptors) and **152 items** in the released
+form's mix: about two-thirds multiple choice A–D, plus multiselect
+"select two", table match, two-part evidence-based items (Part A
+analysis, Part B evidence), and selectable hot-text evidence items.
+No editing dropdowns — those are not part of FAST ELA Reading.
+Scoring is **all-or-nothing 1 point per item**, including two-part
+and multiselect, like the real test; the review still explains
+partial success. Passages render with numbered paragraphs
+(continuous across paired texts), numbered poem lines, headings,
+captions, charts, timelines, and glossaries, beside the question on
+wide screens.
+
+**Adaptivity is at the passage-set level, like the real CAT**: finish
+a set and the next set's tier follows your running estimate;
+movement inside a set is free, but every item in a set must be
+answered before the next set unlocks. Results use the same FAST-style
+practice report with reading categories, level bands (Level 3 at
+201, Level 4 at 213, Level 5 at 225), and an estimated percentile.
+Calibration is conservative — Level 5 must be earned on tier-5 sets —
+and it remains a practice estimate, not an official FAST score.
+
 Note the deliberate split: the *lessons* still teach enrichment tricks
 (butterfly cross-multiplying, simplifying, benchmark estimation)
 because they build fraction sense — but those are beyond the Grade 3
@@ -150,8 +199,11 @@ sample items.
 |---|---|
 | `index.html` | Page shell |
 | `styles.css` | All styling and animation |
-| `app.js` | Lessons, manipulatives, and the quiz generator |
-| `tests/quiz.test.js` | Node tests for the quiz generator |
+| `app.js` | Lessons, manipulatives, exam engine, and reports |
+| `reading.js` | FAST Reading passage bank, blueprint assembly, reading scale |
+| `docs/FAST-Grade-3-Reading-Research.md` | Reading research and build plan |
+| `tests/quiz.test.js` | Node tests for the math quiz generator |
+| `tests/reading.test.js` | Node tests for the reading bank and assembly |
 
 ## Tests
 
@@ -159,7 +211,15 @@ sample items.
 node --test
 ```
 
-The tests run the generators over hundreds of seeds and verify: the
+The reading tests verify bank integrity (valid keys, distinct
+choices, quoted vocabulary actually in the passage, word counts in
+the 100–700 envelope), blueprint assembly over hundreds of mocks
+(category mix, genre balance, benchmark coverage, format mix,
+all-or-nothing scoring), adaptive simulation (simulated students
+recover their level; a 211-level student estimates Level 3 with a
+median raw score near the real 22/40), drills, and practice
+assembly. The math tests run the generators over hundreds of seeds
+and verify: the
 fractions benchmark mix, authentic item formats, a checkable answer key
 for every item in both modes **at every difficulty tier**, Grade 3
 denominator limits (including distractors), equivalence items staying

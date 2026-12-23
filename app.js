@@ -2707,6 +2707,9 @@ function isRectanglePoints(points) {
 /* Points: multi-part items are worth 2 with partial credit (like some
    FAST items); everything else 1, exact-set where FAST is exact-set. */
 function pointsFor(q, a) {
+  // FAST ELA Reading items are all-or-nothing 1 point, including
+  // two-part, multiselect, and table-match items.
+  if (q.pointsPossible === 1) return { earned: isCorrectAnswer(q, a) ? 1 : 0, possible: 1 };
   if (q.format === "twoPart" || q.format === "dropdowns") {
     if (!Array.isArray(a)) return { earned: 0, possible: 2 };
     const right = q.parts.filter((p, i) => a[i] === p.answerIndex).length;
@@ -4212,7 +4215,7 @@ function showMap() {
   app.innerHTML = `
     <section class="hero">
       <h1>Your <span class="rainbow">Fraction Adventure</span> 🗺️</h1>
-      <p>${LESSONS.length} missions covering every topic on the real FAST test — fractions, place value, multiplication, geometry, measurement and data — then the exam-style mock.
+      <p>${LESSONS.length} math missions covering every topic on the real FAST Math test — fractions, place value, multiplication, geometry, measurement and data — plus FAST Reading practice with real passage sets, then the exam-style mocks.
       ${doneCount ? `You've finished <strong>${doneCount} of ${LESSONS.length}</strong> missions. Keep going!` : "Start with Mission 1, or jump anywhere you like."}</p>
     </section>
     ${giftHTML()}
@@ -4231,12 +4234,18 @@ function showMap() {
         </button>`).join("")}
     </section>`).join("")}
     <section class="map">
-      <button type="button" class="level-card quiz-card" data-quiz="1" style="animation-delay:.45s">
+      <button type="button" class="level-card quiz-card" data-quiz="math" style="animation-delay:.45s">
         <span class="num" style="background:var(--sun);color:var(--ink)">🎓</span>
-        ${bestForMode("fractions") || bestForMode("full") ? `<span class="done-badge" title="Best fractions score">🏅 ${bestForMode("fractions") || bestForMode("full")}</span>` : ""}
-        <span class="icon">📝</span><h2>FAST PM3 Practice</h2>
+        ${bestForMode("fractions") || bestForMode("full") ? `<span class="done-badge" title="Best math score">🏅 ${bestForMode("fractions") || bestForMode("full")}</span>` : ""}
+        <span class="icon">📝</span><h2>FAST Math PM3 Practice</h2>
         <p>Florida-style end-of-year practice: a 15-question fractions test, or a full 36-question mock across all four categories.
         ${progress.perfectGift ? "Your perfect-score gift is on the dashboard above 🎁" : "Get every question right to unlock a mystery gift 🎁"}</p>
+      </button>
+      <button type="button" class="level-card quiz-card reading-card" data-quiz="reading" style="animation-delay:.55s">
+        <span class="num" style="background:var(--sun);color:var(--ink)">📚</span>
+        ${bestForMode("readingPractice") || bestForMode("reading") ? `<span class="done-badge" title="Best reading score">🏅 ${bestForMode("readingPractice") || bestForMode("reading")}</span>` : ""}
+        <span class="icon">📖</span><h2>FAST Reading PM3 Practice</h2>
+        <p>Passage sets like the real test — a story, a poem with a story, an article, and paired texts. A 18–20 question practice, or the full 38-question mock.</p>
       </button>
     </section>`;
   app.removeEventListener("click", mapClick);
@@ -4248,7 +4257,7 @@ function mapClick(e) {
   const lesson = e.target.closest("[data-lesson]");
   const quiz = e.target.closest("[data-quiz]");
   if (lesson) { app.removeEventListener("click", mapClick); showLesson(+lesson.dataset.lesson); }
-  else if (quiz) { app.removeEventListener("click", mapClick); showQuizIntro(); }
+  else if (quiz) { app.removeEventListener("click", mapClick); showQuizIntro(quiz.dataset.quiz); }
 }
 
 function showLesson(idx) {
@@ -4289,17 +4298,28 @@ const SKILL_TO_LESSON = {
   "Fractions on a number line": 2, "Ordering fractions": 4, "Equivalent fractions": 3,
 };
 let quiz = null;
+const Reading = (typeof window !== "undefined" && window.ReadingFAST) || null;
 const EXAM_MODES = {
-  fractions: { title: "FAST Fractions Practice", icon: "🍕", total: 15,
+  fractions: { subject: "math", title: "FAST Fractions Practice", icon: "🍕", total: 15, timeLimit: 30 * 60,
     blurb: "The Fractional Reasoning slice of the real test: 15 questions across all five fraction benchmarks (MA.3.FR.1.1–2.2), in real FAST formats.",
     pace: "Aim for about 25 minutes — the pace of the real PM3." },
-  full: { title: "FAST PM3 Full Mock", icon: "🎓", total: 36,
+  full: { subject: "math", title: "FAST Math PM3 Full Mock", icon: "🎓", total: 36, timeLimit: 100 * 60,
     blurb: "A full end-of-year mock: 36 questions, 9 from each of the four reporting categories, just like the real blueprint (35–40 questions).",
     pace: "One sitting, up to 100 minutes — like the real PM3. You can pause and resume here, but try to finish in one sitting." },
-  drill: { title: "Benchmark Drill", icon: "🎯", total: 5,
+  drill: { subject: "math", title: "Math Benchmark Drill", icon: "🎯", total: 5, timeLimit: null,
     blurb: "Five questions on one benchmark, with explanations at the end.",
     pace: "Untimed practice." },
+  readingPractice: { subject: "reading", title: "FAST Reading Practice", icon: "📖", total: 20, timeLimit: 45 * 60,
+    blurb: "Two passage sets — one literary, one informational — 18–20 questions in real FAST formats, weighted toward theme, perspectives, figurative language, comparing authors, and context clues.",
+    pace: "Aim for about 40 minutes. Practice score only — a half test does not estimate a FAST level." },
+  reading: { subject: "reading", title: "FAST Reading PM3 Full Mock", icon: "📚", total: 38, timeLimit: 120 * 60,
+    blurb: "A full end-of-year mock: 38 questions in 4 passage sets (story, poem + story, article, paired texts), 50/50 fiction and informational, just like the real blueprint (36–40 questions).",
+    pace: "One sitting, up to 120 minutes — like the real PM3. You can pause and resume here, but try to finish in one sitting." },
+  readingDrill: { subject: "reading", title: "Reading Benchmark Drill", icon: "🎯", total: 5, timeLimit: null,
+    blurb: "Five questions on one reading benchmark, each with its passage, explanations at the end.",
+    pace: "Untimed practice." },
 };
+const isReadingMode = (mode) => EXAM_MODES[mode] && EXAM_MODES[mode].subject === "reading";
 function bestForMode(mode) {
   const best = (progress.bestExams && progress.bestExams[mode]) ||
     (mode === "fractions" ? progress.bestExam : null);
@@ -4327,9 +4347,11 @@ function seenTypeCounts() {
   for (const h of progress.itemHistory || []) seen[h.type] = (seen[h.type] || 0) + 1;
   return seen;
 }
-function benchmarkStats() {
+const subjectOfBenchmark = (b) => (b && b.startsWith("ELA.") ? "reading" : "math");
+function benchmarkStats(subject = "math") {
   const stats = {};
   for (const h of progress.itemHistory || []) {
+    if (subjectOfBenchmark(h.benchmark) !== subject) continue;
     const st = stats[h.benchmark] || (stats[h.benchmark] = { right: 0, total: 0 });
     st.total++; if (h.correct) st.right++;
   }
@@ -4337,8 +4359,8 @@ function benchmarkStats() {
     .map(([benchmark, st]) => ({ benchmark, ...st, pct: Math.round(100 * st.right / st.total) }))
     .sort((a, b) => a.pct - b.pct || b.total - a.total);
 }
-function parentPanelHTML() {
-  const stats = benchmarkStats();
+function parentPanelHTML(subject = "math") {
+  const stats = benchmarkStats(subject);
   if (!stats.length) return `<div class="parent-panel"><h2>👨‍👩‍👧 Parent view</h2>
     <p>After the first test, per-benchmark accuracy and drill suggestions will appear here.</p></div>`;
   const weakest = stats.filter((st) => st.total >= 2).slice(0, 6);
@@ -4350,16 +4372,24 @@ function parentPanelHTML() {
     </tbody></table>
     <p><small>Weakest benchmarks first (at least 2 attempts). Drills are 5 untimed questions on one benchmark.</small></p></div>`;
 }
-function showQuizIntro() {
-  const saved = progress.savedQuiz;
+function showQuizIntro(subject = "math") {
+  const saved = progress.savedQuiz &&
+    EXAM_MODES[progress.savedQuiz.mode].subject === subject ? progress.savedQuiz : null;
+  const modes = subject === "reading" ? ["readingPractice", "reading"] : ["fractions", "full"];
+  const drillMode = subject === "reading" ? "readingDrill" : "drill";
+  const benchmarks = subject === "reading"
+    ? Object.keys(Reading.READING_BENCHMARK_TEXT)
+    : [...new Set(Object.values(TYPE_BENCHMARK))].sort();
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
         <button type="button" class="back-btn" id="backBtn">🗺️ Map</button>
-        <h1>🎓 FAST PM3 Practice</h1>
+        <h1>${subject === "reading" ? "📚 FAST Reading PM3 Practice" : "🎓 FAST Math PM3 Practice"}</h1>
       </div>
       <div class="card">
-        ${mascot(`This is built like Florida's real end-of-year test, the <strong>FAST PM3</strong> — including the part that makes it feel hard: it is <strong>computer-adaptive</strong>. Answer well and the next questions get harder; miss and they ease off, just like the real test. You must answer each question to move on (flag 🚩 the tricky ones and come back), no calculator, no hints until the end.`)}
+        ${mascot(subject === "reading"
+          ? `This is built like Florida's real end-of-year reading test, the <strong>FAST ELA Reading PM3</strong> — passage sets, and the part that makes it feel hard: it is <strong>computer-adaptive between passage sets</strong>. Do well on a set and the next passage gets harder; struggle and it eases off. Answer every question in a set before the next set unlocks (flag 🚩 the tricky ones and come back), no hints until the end.`
+          : `This is built like Florida's real end-of-year test, the <strong>FAST PM3</strong> — including the part that makes it feel hard: it is <strong>computer-adaptive</strong>. Answer well and the next questions get harder; miss and they ease off, just like the real test. You must answer each question to move on (flag 🚩 the tricky ones and come back), no calculator, no hints until the end.`)}
         <div class="name-row"><label for="studentName">Student name for the report:</label>
           <input id="studentName" class="exam-entry" autocomplete="off" placeholder="Student"
             value="${(progress.studentName || "").replace(/"/g, "&quot;")}"></div>
@@ -4367,7 +4397,7 @@ function showQuizIntro() {
           <button type="button" class="btn coral" id="resumeBtn">▶ Resume ${EXAM_MODES[saved.mode].title} (question ${saved.current + 1} of ${saved.total})</button>
           <button type="button" class="btn ghost" id="discardBtn">Discard saved test</button></div>` : ""}
         <div class="mode-grid">
-          ${["fractions", "full"].map((mode) => { const m = EXAM_MODES[mode]; return `
+          ${modes.map((mode) => { const m = EXAM_MODES[mode]; return `
             <button type="button" class="mode-card" data-mode="${mode}">
               <span class="mode-icon">${m.icon}</span>
               <strong>${m.title}</strong>
@@ -4378,13 +4408,15 @@ function showQuizIntro() {
         <div class="drill-row">
           <label for="drillBenchmark">🎯 Drill one benchmark:</label>
           <select id="drillBenchmark" class="exam-select">
-            ${[...new Set(Object.values(TYPE_BENCHMARK))].sort().map((b) =>
-              `<option value="${b}">${b}</option>`).join("")}
+            ${benchmarks.map((b) =>
+              `<option value="${b}">${b}${subject === "reading" ? ` — ${Reading.READING_SKILLS[b]}` : ""}</option>`).join("")}
           </select>
           <button type="button" class="btn" id="drillBtn">Start drill</button>
         </div>
-        <p class="big-text" style="text-align:center">📝 Tip from the real test: you get blank scratch paper — grab some! Drawing number lines and models is a superpower.</p>
-        ${parentPanelHTML()}
+        <p class="big-text" style="text-align:center">${subject === "reading"
+          ? "📖 Tip from the real test: read the whole passage first, then go back and find the evidence for each answer. The right answer is always supported by the text."
+          : "📝 Tip from the real test: you get blank scratch paper — grab some! Drawing number lines and models is a superpower."}</p>
+        ${parentPanelHTML(subject)}
       </div>
     </section>`;
   const saveName = () => { progress.studentName = $("#studentName").value.trim(); store.save(progress); };
@@ -4393,25 +4425,32 @@ function showQuizIntro() {
     saveName(); startQuiz(b.dataset.mode);
   }));
   $("#drillBtn").addEventListener("click", () => {
-    saveName(); startQuiz("drill", { benchmark: $("#drillBenchmark").value });
+    saveName(); startQuiz(drillMode, { benchmark: $("#drillBenchmark").value });
   });
   $$("[data-drill]").forEach((b) => b.addEventListener("click", () => {
-    saveName(); startQuiz("drill", { benchmark: b.dataset.drill });
+    saveName(); startQuiz(drillMode, { benchmark: b.dataset.drill });
   }));
   const resumeBtn = $("#resumeBtn");
   if (resumeBtn) resumeBtn.addEventListener("click", () => { saveName(); resumeQuiz(); });
   const discardBtn = $("#discardBtn");
   if (discardBtn) discardBtn.addEventListener("click", () => {
-    progress.savedQuiz = null; store.save(progress); showQuizIntro();
+    progress.savedQuiz = null; store.save(progress); showQuizIntro(subject);
   });
   scrollTop();
 }
 function saveQuizState() {
-  if (!quiz || quiz.mode === "drill") return;
+  if (!quiz || quiz.mode === "drill" || quiz.mode === "readingDrill") return;
   progress.savedQuiz = {
     mode: quiz.mode, slots: quiz.slots, total: quiz.total,
-    questions: quiz.questions, answers: quiz.answers, flags: quiz.flags,
+    // Passage texts are rehydrated from the bank on resume instead of
+    // being duplicated into localStorage for every question.
+    questions: quiz.questions.map((q) => q.passage
+      ? { ...q, passage: { setId: q.passage.setId, title: q.passage.title, genre: q.passage.genre } }
+      : q),
+    answers: quiz.answers, flags: quiz.flags,
     adapted: [...quiz.adapted], theta: quiz.theta, startTheta: quiz.startTheta,
+    readingState: quiz.readingState || null,
+    setBoundaries: quiz.setBoundaries || null,
     current: quiz.current, elapsed: Math.round((Date.now() - quiz.startedAt) / 1000),
   };
   store.save(progress);
@@ -4421,19 +4460,52 @@ function resumeQuiz() {
   if (!saved) return;
   quiz = { ...saved, adapted: new Set(saved.adapted),
     startedAt: Date.now() - saved.elapsed * 1000, timerId: null };
+  for (const q of quiz.questions) {
+    if (q.passage && !q.passage.texts) {
+      const set = Reading.READING_SETS.find((s) => s.id === q.passage.setId);
+      if (set) q.passage = { setId: set.id, title: set.title, genre: set.genre, texts: set.texts };
+    }
+  }
   renderQuizShell();
 }
+const READING_SLOT_SIZES = { A: 10, B: 9, C: 10, D: 9 };
 
 function startQuiz(mode = "fractions", opts = {}) {
-  const slots = examSlots(rng, mode, { seen: seenTypeCounts(), benchmark: opts.benchmark });
-  const history = (progress.examHistory || []).filter((h) => h.mode === "full");
-  const startTheta = history.length ? history[history.length - 1].estimatedScale : 203;
-  quiz = { mode, benchmark: opts.benchmark || null, slots, total: slots.length,
-    questions: [makeFastQuestion(rng, slots[0], difficultyForTheta(startTheta))],
-    answers: Array(slots.length).fill(null),
-    flags: Array(slots.length).fill(false),
-    adapted: new Set(), theta: startTheta, startTheta,
-    current: 0, startedAt: Date.now(), timerId: null };
+  const reading = isReadingMode(mode);
+  const history = (progress.examHistory || [])
+    .filter((h) => h.mode === (reading ? "reading" : "full"));
+  const startTheta = history.length ? history[history.length - 1].estimatedScale
+    : reading ? 204 : 203;
+  if (reading && mode !== "readingDrill") {
+    // Passage-set adaptivity: choose the first set now; each next set
+    // is chosen when the student finishes the current one.
+    const readingState = Reading.createReadingState(rng, mode);
+    const total = [...readingState.slotQueue]
+      .reduce((sum, slot) => sum + READING_SLOT_SIZES[slot], 0);
+    const first = Reading.nextReadingSet(rng, readingState, startTheta, seenTypeCounts());
+    quiz = { mode, benchmark: null, slots: null, total, readingState,
+      questions: first.questions,
+      setBoundaries: [first.questions.length],
+      answers: Array(total).fill(null), flags: Array(total).fill(false),
+      adapted: new Set(), theta: startTheta, startTheta,
+      current: 0, startedAt: Date.now(), timerId: null };
+  } else if (mode === "readingDrill") {
+    const questions = Reading.generateReadingDrill(rng, opts.benchmark, seenTypeCounts());
+    quiz = { mode, benchmark: opts.benchmark || null, slots: null,
+      total: questions.length, questions, setBoundaries: null, readingState: null,
+      answers: Array(questions.length).fill(null),
+      flags: Array(questions.length).fill(false),
+      adapted: new Set(), theta: startTheta, startTheta,
+      current: 0, startedAt: Date.now(), timerId: null };
+  } else {
+    const slots = examSlots(rng, mode, { seen: seenTypeCounts(), benchmark: opts.benchmark });
+    quiz = { mode, benchmark: opts.benchmark || null, slots, total: slots.length,
+      questions: [makeFastQuestion(rng, slots[0], difficultyForTheta(startTheta))],
+      answers: Array(slots.length).fill(null),
+      flags: Array(slots.length).fill(false),
+      adapted: new Set(), theta: startTheta, startTheta,
+      current: 0, startedAt: Date.now(), timerId: null };
+  }
   progress.savedQuiz = null;
   renderQuizShell();
 }
@@ -4467,6 +4539,43 @@ function renderQuizShell() {
   $("#prevBtn").addEventListener("click", () => { if (quiz.current > 0) { quiz.current--; drawQuestion(); } });
   $("#nextBtn").addEventListener("click", () => {
     const q = quiz.questions[quiz.current];
+    if (isReadingMode(mode) && mode !== "readingDrill") {
+      // Free movement inside a passage set; every item in the set must
+      // be answered before the next set unlocks (like the real CAT).
+      if (quiz.current < quiz.questions.length - 1) {
+        quiz.current++; drawQuestion(); saveQuizState(); return;
+      }
+      if (quiz.current >= quiz.total - 1) return;
+      const setStart = quiz.setBoundaries.length > 1
+        ? quiz.setBoundaries[quiz.setBoundaries.length - 2] : 0;
+      const missing = [];
+      for (let i = setStart; i < quiz.questions.length; i++) {
+        if (!isAnswered(quiz.questions[i], quiz.answers[i])) missing.push(i + 1);
+      }
+      if (missing.length) {
+        $("#submitWarn").innerHTML = feedbackHTML("try", "✋ Finish this passage set first!",
+          `On the real FAST you must answer every question about a passage before the next passage unlocks. Still to answer: question${missing.length > 1 ? "s" : ""} ${missing.join(", ")}.`);
+        soundTry();
+        return;
+      }
+      // Adaptive step between sets: the whole set steers the tier of
+      // the next set (later answer changes don't re-steer).
+      const setIndex = quiz.setBoundaries.length - 1;
+      if (!quiz.adapted.has(setIndex)) {
+        quiz.adapted.add(setIndex);
+        for (let i = setStart; i < quiz.questions.length; i++) {
+          quiz.theta = updateAbility(quiz.theta, quiz.questions[i],
+            isCorrectAnswer(quiz.questions[i], quiz.answers[i]), i);
+        }
+      }
+      const next = Reading.nextReadingSet(rng, quiz.readingState, quiz.theta, seenTypeCounts());
+      if (next) {
+        quiz.questions.push(...next.questions);
+        quiz.setBoundaries.push(quiz.questions.length);
+      }
+      quiz.current++; drawQuestion(); saveQuizState();
+      return;
+    }
     if (!isAnswered(q, quiz.answers[quiz.current])) {
       $("#submitWarn").innerHTML = feedbackHTML("try", "✋ Answer first!",
         "On the real FAST you must give your best answer to move on. Flag it 🚩 if you want to come back.");
@@ -4495,7 +4604,7 @@ function renderQuizShell() {
     quiz.flags[quiz.current] = !quiz.flags[quiz.current]; drawQuestion(); saveQuizState();
   });
   $("#submitBtn").addEventListener("click", trySubmit);
-  const limit = mode === "full" ? 100 * 60 : mode === "fractions" ? 30 * 60 : null;
+  const limit = EXAM_MODES[mode].timeLimit;
   quiz.timerId = setInterval(() => {
     const elapsed = Math.floor((Date.now() - quiz.startedAt) / 1000);
     const t = $("#timer");
@@ -4523,13 +4632,50 @@ function plotLineHTML(q, answer) {
     ${answer !== null && answer !== undefined ? `<div class="plot-point" style="left:${(answer / (max * d)) * 100}%">📍</div>` : ""}</div>`;
 }
 
+/* Passage rendering: numbered paragraphs (continuous across paired
+   texts), numbered poem lines, and text features — headings,
+   captions, charts, timelines, glossaries — like the real test. */
+function passageHTML(passage) {
+  let paraNum = 0;
+  const texts = passage.texts.map((text) => {
+    const blocks = text.blocks.map((block) => {
+      if (typeof block === "string") {
+        paraNum++;
+        return `<p class="passage-para"><span class="para-num">${paraNum}</span>${escapeHTML(block)}</p>`;
+      }
+      if (block.h) return `<h4 class="passage-heading">${escapeHTML(block.h)}</h4>`;
+      if (block.caption) return `<p class="passage-caption">📷 ${escapeHTML(block.caption)}</p>`;
+      if (block.poem) return `<div class="passage-poem">${block.poem.map((line, i) =>
+        `<p class="poem-line"><span class="para-num">${i + 1}</span>${escapeHTML(line)}</p>`).join("")}</div>`;
+      if (block.chart) return `<div class="passage-chart"><strong>${escapeHTML(block.chart.title)}</strong>
+        <table><thead><tr>${block.chart.head.map((h) => `<th>${escapeHTML(h)}</th>`).join("")}</tr></thead>
+        <tbody>${block.chart.rows.map((row) =>
+          `<tr>${row.map((c) => `<td>${escapeHTML(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      if (block.timeline) return `<div class="passage-timeline">${block.timeline.map(([when, what]) =>
+        `<p><strong>${escapeHTML(when)}</strong> — ${escapeHTML(what)}</p>`).join("")}</div>`;
+      if (block.glossary) return `<div class="passage-glossary"><strong>Glossary</strong>${
+        block.glossary.map(([w, d]) => `<p><strong>${escapeHTML(w)}</strong> — ${escapeHTML(d)}</p>`).join("")}</div>`;
+      return "";
+    }).join("");
+    return `<div class="passage-text"><h3 class="passage-title">${escapeHTML(text.title)}</h3>${blocks}</div>`;
+  }).join("");
+  return `<aside class="passage-card" aria-label="Passage">${texts}</aside>`;
+}
 function questionBodyHTML(q, answer) {
+  const inner = questionBodyInner(q, answer);
+  return q.passage
+    ? `<div class="reading-layout">${passageHTML(q.passage)}<div class="reading-question">${inner}</div></div>`
+    : inner;
+}
+function questionBodyInner(q, answer) {
   const head = `<p class="q-text">${promptHTML(q.prompt)}</p>${visualHTML(q.visual)}`;
   switch (q.format) {
     case "multi":
       return `${head}<div class="choices exam-choices" id="qChoices">
         ${q.choices.map((c, i) => examChoiceHTML(c, i, Array.isArray(answer) && answer.includes(i), true)).join("")}</div>
-        <p class="exam-hint">Select ALL that apply. You need every correct choice — and no extras — for the point.</p>`;
+        <p class="exam-hint">${q.selectCount
+          ? `Select exactly ${q.selectCount === 2 ? "two" : q.selectCount} answers. You need both correct — and no extras — for the point.`
+          : "Select ALL that apply. You need every correct choice — and no extras — for the point."}</p>`;
     case "dropdown":
       return `${head}<div class="dropdown-row"><select id="qDropdown" class="exam-select" aria-label="Select your answer">
         <option value="">Select…</option>
@@ -4585,7 +4731,9 @@ function questionBodyHTML(q, answer) {
     case "hotText":
       return `${head}<div class="hot-text-row" id="qChoices">
         ${q.choices.map((c, i) => `<button type="button" class="hot-token${Array.isArray(answer) && answer.includes(i) ? " selected" : ""}" data-i="${i}" aria-pressed="${Array.isArray(answer) && answer.includes(i)}">${promptHTML(choiceText(c))}</button>`).join("")}</div>
-        <p class="exam-hint">Click every correct answer.</p>`;
+        <p class="exam-hint">${q.selectCount === 1
+          ? "Click the sentence that best answers the question."
+          : "Click every correct answer."}</p>`;
     case "dropdowns":
       return `${head}<div class="dropdowns-row">${q.parts.map((part, pi) => `
         <label class="dropdown-line">${promptHTML(part.prompt)}
@@ -4632,7 +4780,10 @@ function drawQuestion() {
   const total = quiz.total;
   const q = quiz.questions[quiz.current];
   const answered = quiz.questions.filter((qq, i) => isAnswered(qq, quiz.answers[i])).length;
-  $("#qCounter").textContent = `Question ${quiz.current + 1} of ${total}`;
+  $("#qCounter").textContent = `Question ${quiz.current + 1} of ${total}` +
+    (quiz.setBoundaries && isReadingMode(quiz.mode)
+      ? ` · Passage set ${quiz.setBoundaries.findIndex((end) => quiz.current < end) + 1} of ${quiz.mode === "reading" ? 4 : 2}`
+      : "");
   $("#progressFill").style.width = `${(answered / total) * 100}%`;
   $("#flagBtn").textContent = quiz.flags[quiz.current] ? "🚩 Flagged" : "🏳️ Flag";
   $("#flagBtn").classList.toggle("flagged", quiz.flags[quiz.current]);
@@ -4857,33 +5008,78 @@ const LEVEL_INFO = [
   { level: 2, min: 183, name: "Below Grade Level", text: "Below-grade-level skills; not yet demonstrating on-grade-level success. Likely to need substantial support." },
   { level: 1, min: 140, name: "Well Below Grade Level", text: "Well-below-grade-level skills; not yet demonstrating on-grade-level success. Likely to need substantial support." },
 ];
+const READING_LEVEL_INFO = [
+  { level: 5, min: 225, name: "Exemplary", text: "Exemplary success with the challenging content. Highly likely to excel in the next grade." },
+  { level: 4, min: 213, name: "Proficient", text: "Proficient success with the challenging content. Likely to excel in the next grade." },
+  { level: 3, min: 201, name: "On Grade Level", text: "On-grade-level success with the challenging content. May need additional support to excel in the next grade." },
+  { level: 2, min: 186, name: "Below Grade Level", text: "Below-grade-level skills; not yet demonstrating on-grade-level success. Likely to need substantial support." },
+  { level: 1, min: 140, name: "Well Below Grade Level", text: "Well-below-grade-level skills; not yet demonstrating on-grade-level success. Likely to need substantial support." },
+];
+const READING_CATEGORY_INFO = {
+  "Reading Prose and Poetry": {
+    mean: "How characters develop, theme and how it develops, different characters' perspectives, and types of poems (free verse, rhymed verse, haiku, limerick).",
+    next: "Read and discuss a variety of stories and poems: how characters' thoughts and actions connect to events, what the theme is and which details develop it, and how each character sees what is happening.",
+  },
+  "Reading Informational Text": {
+    mean: "Text features and structures (chronology, comparison, cause/effect), central idea and supporting details, author's purpose, and author's claim and evidence.",
+    next: "Read articles together: name the text structure, find the central idea and the details that support it, and ask what the author claims and what evidence is given.",
+  },
+  "Reading Across Genres & Vocabulary": {
+    mean: "Figurative language (metaphor, personification, hyperbole), summarizing, comparing how two authors present the same topic, roots and affixes, and context clues.",
+    next: "Compare two texts on the same topic, summarize in a few sentences, explain figurative phrases, and break unknown words into roots, prefixes, and suffixes.",
+  },
+};
+function subjectReport(subject) {
+  if (subject === "reading") return {
+    categories: Reading.READING_CATEGORIES, codes: Reading.READING_CATEGORY_CODES,
+    benchmarkText: Reading.READING_BENCHMARK_TEXT, categoryInfo: READING_CATEGORY_INFO,
+    levelInfo: READING_LEVEL_INFO, levelFor: Reading.readingLevelForScore,
+    percentileFor: Reading.readingPercentileForScore,
+    title: "Grade 3 FAST ELA Reading — Practice",
+    comparisonLabel: "Florida PM2 2026–27 average (mid-year reference, not a PM3 average)",
+    comparisonValue: 195, aboveAt: 213, atNearAt: 201,
+    benchmarkKey: (cat, bench) => `${Reading.READING_CATEGORY_CODES[cat]}|${bench}`,
+    estimateModes: ["reading"],
+  };
+  return {
+    categories: CATEGORY_ORDER, codes: CATEGORY_CODES, benchmarkText: BENCHMARK_TEXT,
+    categoryInfo: CATEGORY_INFO, levelInfo: LEVEL_INFO, levelFor: levelForScore,
+    percentileFor: percentileForScore,
+    title: "Grade 3 FAST Mathematics — Practice",
+    comparisonLabel: "Florida PM2 2026–27 average (mid-year reference, not a PM3 average)",
+    comparisonValue: 190, aboveAt: 209, atNearAt: 198,
+    benchmarkKey: (cat, bench) => `${CATEGORY_CODES[cat]}|${bench.split(".").slice(0, 3).join(".")}|${bench}`,
+    estimateModes: ["full"],
+  };
+}
 const escapeHTML = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;")
   .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-function categoryEstimate(responses, overall) {
+function categoryEstimate(responses, overall, cfg = subjectReport("math")) {
   let theta = overall;
   responses.forEach((r, i) => { theta = updateAbility(theta, r, r.correct, i); });
   const n = responses.length;
   const estimate = Math.round((theta * n + overall * 4) / (n + 4)); // shrink toward overall
   const range = Math.max(8, Math.round(26 / Math.sqrt(n)));
-  const classification = estimate > 208 ? "Above the Standard"
-    : estimate >= 198 ? "At/Near the Standard" : "Below the Standard";
+  const classification = estimate >= cfg.aboveAt ? "Above the Standard"
+    : estimate >= cfg.atNearAt ? "At/Near the Standard" : "Below the Standard";
   return { estimate, range, classification,
     right: responses.filter((r) => r.correct).length, total: n };
 }
 
 function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history }) {
-  const level = levelForScore(estimatedScale);
-  const percentile = percentileForScore(estimatedScale);
+  const cfg = subjectReport(EXAM_MODES[quiz.mode].subject);
+  const level = cfg.levelFor(estimatedScale);
+  const percentile = cfg.percentileFor(estimatedScale);
   const name = escapeHTML(progress.studentName || "Student");
   const date = new Date().toLocaleDateString("en-US");
   const responses = quiz.questions.map((q, i) => ({
     ...q, correct: isCorrectAnswer(q, quiz.answers[i]), index: i,
   }));
-  const categories = CATEGORY_ORDER
+  const categories = cfg.categories
     .map((cat) => [cat, responses.filter((r) => r.category === cat)])
     .filter(([, rs]) => rs.length)
-    .map(([cat, rs]) => [cat, categoryEstimate(rs, estimatedScale)]);
+    .map(([cat, rs]) => [cat, categoryEstimate(rs, estimatedScale, cfg)]);
   const previous = history.slice(0, -1).filter((h) => h.mode === quiz.mode);
   const prevAvg = previous.length
     ? Math.round(previous.reduce((s, h) => s + h.estimatedScale, 0) / previous.length) : null;
@@ -4894,7 +5090,7 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
     const y = 200 - scalePct(h.estimatedScale) * 1.7;
     return { x, y, h };
   });
-  const itemTables = CATEGORY_ORDER.map((cat, ci) => {
+  const itemTables = cfg.categories.map((cat, ci) => {
     const rows = responses.filter((r) => r.category === cat);
     if (!rows.length) return "";
     return `<table class="report-table item-table">
@@ -4902,8 +5098,8 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
       <tr><th>Question #</th><th>Benchmark Key</th><th>Benchmark</th><th>Points Earned/Points Possible</th></tr></thead>
       <tbody>${rows.map((r) => `<tr>
         <td>${r.index + 1}</td>
-        <td>${CATEGORY_CODES[cat]}|${r.benchmark.split(".").slice(0, 3).join(".")}|${r.benchmark}</td>
-        <td class="bench-text">${BENCHMARK_TEXT[r.benchmark] || r.skill}</td>
+        <td>${cfg.benchmarkKey(cat, r.benchmark)}</td>
+        <td class="bench-text">${cfg.benchmarkText[r.benchmark] || r.skill}</td>
         <td>${pointsFor(r, quiz.answers[r.index]).earned}/${pointsFor(r, quiz.answers[r.index]).possible}</td></tr>`).join("")}</tbody></table>`;
   }).join("");
   return `
@@ -4915,16 +5111,16 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
     <div class="report-meta">
       <div><strong>${name}</strong><br>Enrolled Grade: 3 | Date Taken: ${date}<br>
         Test: ${EXAM_MODES[quiz.mode].title} (adaptive practice)</div>
-      <div class="report-meta-right">Grade 3 FAST Mathematics — Practice<br>
+      <div class="report-meta-right">${cfg.title}<br>
         Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} ·
         Raw score: ${score}/${total}</div>
     </div>
     <div class="report-score-line">
-      ${quiz.mode === "full"
+      ${cfg.estimateModes.includes(quiz.mode)
         ? `Estimated Scale Score: <strong>${estimatedScale}</strong> <span>(likely range ${estimatedScale - Math.round(estimateSd || 8)}–${estimatedScale + Math.round(estimateSd || 8)})</span>
       <span>Achievement Level: <strong>Level ${level}</strong></span>
       <span>Estimated Percentile Rank: <strong>${percentile}</strong></span>`
-        : `<strong>Practice score</strong> — this ${quiz.mode === "drill" ? "drill" : "fractions-only practice"} does not estimate a FAST scale score or level.`}
+        : `<strong>Practice score</strong> — this ${quiz.mode.endsWith("Drill") || quiz.mode === "drill" ? "drill" : "shorter practice"} does not estimate a FAST scale score or level.`}
     </div>
     <p class="report-disclaimer">Practice estimate from this app's adaptive model — not an official
       FAST score and not produced by the Florida Department of Education or Cambium Assessment.
@@ -4933,8 +5129,8 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
     <div class="level-chart">
       <div class="level-score-box">Estimated<br>Scale Score<br><strong>${estimatedScale}</strong></div>
       <div class="level-bands">
-        ${LEVEL_INFO.map((info) => {
-          const top = info.level === 5 ? 260 : LEVEL_INFO[info.level - 1].min;
+        ${cfg.levelInfo.map((info) => {
+          const top = info.level === 5 ? 260 : cfg.levelInfo[info.level - 1].min;
           const height = ((top - info.min) / 120) * 100;
           return `<div class="level-band level-${info.level}${info.level === level ? " current" : ""}"
             style="flex:1 0 auto">
@@ -4948,7 +5144,7 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
     <table class="report-table">
       <thead><tr><th>Comparison Level</th><th>Average Scale Score</th></tr></thead>
       <tbody>
-        <tr><td>Florida PM2 2026–27 average (mid-year reference, not a PM3 average)</td><td>190</td></tr>
+        <tr><td>${cfg.comparisonLabel}</td><td>${cfg.comparisonValue}</td></tr>
         ${prevAvg !== null ? `<tr><td>Previous practice attempts (average)</td><td>${prevAvg}</td></tr>` : ""}
         <tr><td><strong>This practice test (estimated)</strong></td><td><strong>${estimatedScale}</strong></td></tr>
       </tbody>
@@ -4961,23 +5157,23 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
         <th>Achievement Level Description</th></tr></thead>
       <tbody>${categories.map(([cat, est]) => `
         <tr>
-          <td class="cat-name">${CATEGORY_ORDER.indexOf(cat) + 1}. ${cat}<br>
+          <td class="cat-name">${cfg.categories.indexOf(cat) + 1}. ${cat}<br>
             <small>${est.right}/${est.total} correct</small></td>
           <td><div class="cat-scale">
               <span class="cat-range" style="left:${scalePct(est.estimate - est.range)}%;width:${scalePct(est.estimate + est.range) - scalePct(est.estimate - est.range)}%"></span>
               <span class="cat-dot" style="left:${scalePct(est.estimate)}%"></span>
-              <span class="cat-threshold" style="left:${scalePct(198)}%"></span>
+              <span class="cat-threshold" style="left:${scalePct(cfg.atNearAt)}%"></span>
             </div>
             <div class="cat-scale-labels"><span>Below the Standard</span><span>Above the Standard</span></div></td>
           <td>${est.classification}</td>
-          <td class="bench-text"><strong>What these results mean:</strong> ${CATEGORY_INFO[cat].mean}<br>
-            <strong>Next steps:</strong> ${CATEGORY_INFO[cat].next}</td>
+          <td class="bench-text"><strong>What these results mean:</strong> ${cfg.categoryInfo[cat].mean}<br>
+            <strong>Next steps:</strong> ${cfg.categoryInfo[cat].next}</td>
         </tr>`).join("")}</tbody>
     </table>
     <h3>Your Student's Progress</h3>
     <svg class="history-chart" viewBox="0 0 600 230" role="img" aria-label="Practice score history">
-      ${LEVEL_INFO.map((info) => {
-        const top = info.level === 5 ? 260 : LEVEL_INFO[info.level - 1].min;
+      ${cfg.levelInfo.map((info) => {
+        const top = info.level === 5 ? 260 : cfg.levelInfo[info.level - 1].min;
         const y1 = 200 - scalePct(top) * 1.7, y2 = 200 - scalePct(info.min) * 1.7;
         return `<rect x="40" y="${y1}" width="530" height="${Math.max(1, y2 - y1)}" class="band-rect level-${info.level}"/>
           <text x="575" y="${(y1 + y2) / 2 + 4}" class="band-label">L${info.level}</text>`;
@@ -5020,11 +5216,14 @@ function finishQuiz() {
   });
   const estimate = estimateWithUncertainty(responses, quiz.startTheta);
   const estimatedScale = estimate.score;
-  const level = levelForScore(estimatedScale);
+  const subject = EXAM_MODES[quiz.mode].subject;
+  const cfg = subjectReport(subject);
+  const level = cfg.levelFor(estimatedScale);
+  const showsEstimate = cfg.estimateModes.includes(quiz.mode);
   progress.savedQuiz = null;
   progress.itemHistory = [...(progress.itemHistory || []),
     ...quiz.questions.map((q, i) => ({
-      date: new Date().toISOString(), mode: quiz.mode, type: q.type,
+      date: new Date().toISOString(), mode: quiz.mode, subject, type: q.type,
       benchmark: q.benchmark, category: q.category,
       correct: isCorrectAnswer(q, quiz.answers[i]),
       points: itemPoints[i].earned, possible: itemPoints[i].possible,
@@ -5050,7 +5249,7 @@ function finishQuiz() {
   else if (score / possible >= 0.7) { confetti(140); soundGood(); }
   const stars = score / possible >= 0.9 ? "⭐⭐⭐" : score / possible >= 0.7 ? "⭐⭐" : score / possible >= 0.45 ? "⭐" : "🌱";
   const cheer = perfect ? "PERFECT SCORE! Every single question! You unlocked the mystery gift! 🎁👑"
-    : quiz.mode !== "full" ? "Good practice! Check the review below for what to work on next 💪"
+    : !showsEstimate ? "Good practice! Check the review below for what to work on next 💪"
     : level >= 5 ? `Estimated Level 5 — exemplary territory on the hardest questions this practice can serve. Keep proving it on new question sets 🎉`
     : level >= 4 ? `Estimated Level ${level} — proficient territory! The adaptive test kept pushing harder and you kept up 🎉`
     : level === 3 ? "Estimated Level 3 — on grade level. Check the report below for what to practice next 💪"
@@ -5073,7 +5272,7 @@ function finishQuiz() {
           ${perfect ? giftHTML("giftResults") : ""}
           <p>⏱ Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} ·
              Best raw score: ${bestForMode(quiz.mode)} ·
-             ${quiz.mode === "full" ? `Estimated scale score: <strong>${estimatedScale}</strong> ± ${Math.round(estimate.sd)} (Level ${level})` : "Practice score — no FAST level estimated from this mode"}</p>
+             ${showsEstimate ? `Estimated scale score: <strong>${estimatedScale}</strong> ± ${Math.round(estimate.sd)} (Level ${level})` : "Practice score — no FAST level estimated from this mode"}</p>
         </div>
         ${(() => { const missedBench = [...new Set(quiz.questions
             .filter((q, i) => !isCorrectAnswer(q, quiz.answers[i])).map((q) => q.benchmark))];
@@ -5106,6 +5305,7 @@ function finishQuiz() {
             <div class="r-q">${ok ? "✅" : fb.status === "partial" ? "🟡" : "❌"} ${i + 1}. ${promptHTML(q.prompt)}
               <span class="benchmark-tag">${q.benchmark} · ${q.category}</span></div>
             ${q.format === "twoPart" ? q.parts.map((p) => `<p class="r-part">${promptHTML(p.prompt)}</p>`).join("") : ""}
+            ${q.passage ? `<details class="review-passage"><summary>📖 Passage: ${escapeHTML(q.passage.title)}</summary>${passageHTML(q.passage)}</details>` : ""}
             ${visualHTML(q.visual)}
             <div class="r-why">Your answer: <strong>${promptHTML(studentAnswerText(q, quiz.answers[i]))}</strong>${ok ? "" : ` · Correct answer: <strong>${promptHTML(correctAnswerText(q))}</strong>`}${partialNote}<br>${promptHTML(q.why)}</div>
           </div>`;
@@ -5114,13 +5314,15 @@ function finishQuiz() {
     </section>`;
   $("#backBtn").addEventListener("click", showMap);
   $("#mapBtn").addEventListener("click", showMap);
-  $("#modesBtn").addEventListener("click", showQuizIntro);
-  $("#againBtn").addEventListener("click", () => startQuiz(quiz.mode));
+  $("#modesBtn").addEventListener("click", () => showQuizIntro(subject));
+  $("#againBtn").addEventListener("click", () => startQuiz(quiz.mode, { benchmark: quiz.benchmark }));
   $("#printBtn").addEventListener("click", () => window.print());
   const giftBtn = $("#giftResults");
   if (giftBtn) giftBtn.addEventListener("click", () => { confetti(160); soundGood(); });
   $$("[data-practice]").forEach((b) => b.addEventListener("click", () => showLesson(+b.dataset.practice)));
-  $$("[data-drill]").forEach((b) => b.addEventListener("click", () => startQuiz("drill", { benchmark: b.dataset.drill })));
+  $$("[data-drill]").forEach((b) => b.addEventListener("click", () =>
+    startQuiz(subjectOfBenchmark(b.dataset.drill) === "reading" ? "readingDrill" : "drill",
+      { benchmark: b.dataset.drill })));
   scrollTop();
 }
 
