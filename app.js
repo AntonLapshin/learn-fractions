@@ -3238,6 +3238,272 @@ function setFeedback(root, kind, title, body) {
   (kind === "good" ? soundGood : soundTry)();
 }
 
+
+/* ---- topic lessons covering the non-fraction FAST categories ---- */
+const TOPIC_LESSONS = [
+  { icon: "🔢", color: "c-teal", group: "Number Sense & Additive Reasoning",
+    title: "Place Value Power",
+    blurb: "Read, write, compare and order numbers up to 10,000 — every digit has a job!",
+    benchmarks: "MA.3.NSO.1.1 · 1.2 · 1.3",
+    teach: `In <strong>7,862</strong>, the 7 means 7 <em>thousands</em>, the 8 means 8 <em>hundreds</em>, the 6 means 6 <em>tens</em> and the 2 means 2 <em>ones</em>. To compare two numbers, start at the biggest place: the first digit that differs decides. Watch out for tricky forms like <strong>14 hundreds</strong> — that's 1,400, so it can push a number into the next thousand!`,
+    example: `<strong>Example:</strong> Which is greater, 4,509 or 4,590? Thousands and hundreds match (4,5…). Tens: 0 vs 9, so <strong>4,590</strong> is greater.`,
+    types: ["placeValue", "expandedForm", "compareWhole", "orderWhole", "wordFormNumber", "baseTenModel", "numberLineWhole", "hotTextGreater", "inequalitySelect"] },
+  { icon: "🎯", color: "c-sun", group: "Number Sense & Additive Reasoning",
+    title: "Rounding & Smart Adding",
+    blurb: "Round to the nearest 10 or 100, and add/subtract big numbers without fear.",
+    benchmarks: "MA.3.NSO.1.4 · 2.1",
+    teach: `Rounding: look at the digit <em>right after</em> the place you're rounding to. 5 or more — round up. 4 or less — stay. So 347 rounds to <strong>350</strong> (nearest 10) and <strong>300</strong> (nearest 100). For adding and subtracting, break numbers apart: 4,562 − 3,978 is easier counting up from 3,978 to 4,562.`,
+    example: `<strong>Example:</strong> 685 to the nearest 100: the tens digit is 8, so round up → <strong>700</strong>. Numbers from 650 to 749 all round to 700.`,
+    types: ["rounding", "roundingInverse", "addSubEntry", "missingAddend", "composeNumber"] },
+  { icon: "🕵️", color: "c-coral", group: "Number Sense & Additive Reasoning",
+    title: "Word Problem Detective",
+    blurb: "Two-step problems: find the hidden middle step the test hopes you'll skip.",
+    benchmarks: "MA.3.AR.1.2",
+    teach: `The classic FAST trap: a problem with <strong>two steps</strong> where the first answer is sitting in the choices. Read the <em>last sentence</em> first — that's what you must find. Then ask: "What do I need to figure out <em>before</em> that?" Write both steps before choosing.`,
+    example: `<strong>Example:</strong> "Mia had 240 stickers, gave away 75, then bought 40 more. How many now?" Step 1: 240 − 75 = 165. Step 2: 165 + 40 = <strong>205</strong>. Choosing 165 means stopping halfway!`,
+    types: ["twoStepWord", "addSubWord", "twoStepAddSub", "divisionWord"] },
+  { icon: "🔁", color: "c-grape", group: "Number Sense & Additive Reasoning",
+    title: "Patterns & Even/Odd",
+    blurb: "Spot the rule, extend the pattern, and sort even from odd in a flash.",
+    benchmarks: "MA.3.AR.3.1 · 3.2 · 3.3",
+    teach: `A pattern always has a <strong>rule</strong>: add 6, subtract 12, multiply by 2… Check the rule on <em>every</em> step, not just the first. Even numbers end in 0, 2, 4, 6, 8 — only the ones digit matters, even for 7,864. And multiples: every multiple of 6 is also a multiple of 2 and 3!`,
+    example: `<strong>Example:</strong> 7, 13, 19, 25… each step adds 6, so next is <strong>31</strong>. The 6th number is 7 + 5×6 = 37.`,
+    types: ["pattern", "patternTable", "patternRule", "evenOddSelect", "evenOddExplain", "evenOddMultiple", "multipleBetween"] },
+  { icon: "✖️", color: "c-blue", group: "Multiplicative Reasoning",
+    title: "Multiplication & Arrays",
+    blurb: "Equal groups, arrays, and facts up to 12 × 12 — fast and sure.",
+    benchmarks: "MA.3.NSO.2.2 · 2.3 · 2.4",
+    teach: `<strong>6 × 7</strong> means 6 groups of 7 (or 7 groups of 6 — same total!). An array shows it: 6 rows of 7 dots. Stuck on a fact? Break it: 6 × 7 = 6 × 5 + 6 × 2 = 30 + 12 = 42. Multiplying by tens and hundreds is easy: 4 × 300 is just 4 × 3 with two zeros → 1,200.`,
+    example: `<strong>Example:</strong> 8 × 60: 8 × 6 = 48, then add the zero → <strong>480</strong>.`,
+    types: ["multFactEntry", "factFluency", "equalGroups", "arrayMissingRow", "multiplyTens", "multiplyHundreds", "areaArray"] },
+  { icon: "➗", color: "c-pink", group: "Multiplicative Reasoning",
+    title: "Division & Fact Families",
+    blurb: "Division is multiplication backwards — every family has 4 facts.",
+    benchmarks: "MA.3.AR.2.1 · MA.3.NSO.2.4",
+    teach: `If <strong>7 × 8 = 56</strong>, then 56 ÷ 7 = 8 and 56 ÷ 8 = 7 — one family, four facts. A missing-factor problem like <em>? × 6 = 42</em> is division in disguise: 42 ÷ 6 = 7. Sharing and grouping problems are both division.`,
+    example: `<strong>Example:</strong> 48 ÷ 6: think "6 × ? = 48". 6 × 8 = 48, so the quotient is <strong>8</strong>.`,
+    types: ["divisionFact", "divisionFluency", "missingFactor", "factFamilyMatch", "unknownLetter", "unknownTwoPart"] },
+  { icon: "⚖️", color: "c-teal", group: "Multiplicative Reasoning",
+    title: "Properties & True Equations",
+    blurb: "Commutative, associative, distributive — and the equal sign means BALANCED.",
+    benchmarks: "MA.3.AR.1.1 · 2.2 · 2.3",
+    teach: `The <strong>=</strong> sign doesn't mean "the answer comes next" — it means both sides are <em>worth the same</em>. 6 × 4 = 3 × 8 is true! Properties are shortcuts: commutative (swap), associative (regroup), distributive (split: 7 × 13 = 7×10 + 7×3). On select-all questions, check <em>every</em> equation.`,
+    example: `<strong>Example:</strong> Is 5 × 6 = 6 × 5 true? Both sides are 30 — <strong>true</strong> (commutative property).`,
+    types: ["propertyName", "regroupDropdowns", "trueEquation", "trueEquationSelect", "balanceEquation", "distributive"] },
+  { icon: "🟦", color: "c-sun", group: "Multiplicative Reasoning",
+    title: "Area & Perimeter",
+    blurb: "Area covers, perimeter walks around — never mix them up again.",
+    benchmarks: "MA.3.GR.2.1 · 2.2 · 2.3 · 2.4",
+    teach: `<strong>Area</strong> = squares that cover the shape: length × width, in <em>square units</em>. <strong>Perimeter</strong> = walking all the way around: add every side. For an L-shape, split it into rectangles for area; for perimeter, the "notch" sides still count — walk the whole outline!`,
+    example: `<strong>Example:</strong> A 7-by-4 rectangle: area = 7 × 4 = <strong>28 square units</strong>; perimeter = 7+4+7+4 = <strong>22 units</strong>.`,
+    types: ["areaRect", "areaCountSquares", "areaExplain", "areaPerimeter", "areaSquaresSelect", "perimeter", "compositeArea", "compositePerimeter", "drawRectangle"] },
+  { icon: "📐", color: "c-grape", group: "Geometry, Measurement & Data",
+    title: "Shapes, Lines & Symmetry",
+    blurb: "Quadrilaterals, parallel and perpendicular lines, and fold-in-half symmetry.",
+    benchmarks: "MA.3.GR.1.1 · 1.2 · 1.3",
+    teach: `A <strong>quadrilateral</strong> has 4 sides — squares, rectangles, rhombuses and trapezoids all count. <strong>Parallel</strong> lines never meet (train tracks); <strong>perpendicular</strong> lines meet at a square corner. A line of <strong>symmetry</strong> folds the shape into two matching halves — a rectangle has 2, a square has 4.`,
+    example: `<strong>Example:</strong> Is a square a rectangle? Yes! It has 4 sides and 4 right angles — a special rectangle.`,
+    types: ["quadrilateral", "quadrilateralSelect", "symmetry", "symmetryCount", "symmetrySelect", "linesIdentify", "linesInFigure"] },
+  { icon: "📏", color: "c-coral", group: "Geometry, Measurement & Data",
+    title: "Measuring Tools",
+    blurb: "Rulers, clocks, thermometers and cups — read every scale exactly.",
+    benchmarks: "MA.3.M.1.1",
+    teach: `Every measuring tool is a number line in disguise. First find what <strong>each tick is worth</strong>: between 60°F and 70°F with 10 small ticks, each tick is 1 degree. On a clock, the long hand counts minutes — each small tick is 1 minute. Start counting from the labeled mark, not from zero!`,
+    example: `<strong>Example:</strong> A pencil ends 3 ticks past the 12 cm mark, ticks are 1 cm → <strong>15 cm</strong>.`,
+    types: ["measurementTool", "rulerLength", "cmRuler", "thermometerRead", "beakerRead", "clockRead", "clockMatch", "clockEntry"] },
+  { icon: "⏰", color: "c-blue", group: "Geometry, Measurement & Data",
+    title: "Time & Elapsed Time",
+    blurb: "How long did it take? Count up to the hour, then past it.",
+    benchmarks: "MA.3.M.2.1 · 2.2",
+    teach: `For elapsed time, <strong>count up</strong>: from 2:45 to 3:00 is 15 minutes, then 3:00 to 3:20 is 20 more — total <strong>35 minutes</strong>. Watch a.m. and p.m.: 11:30 a.m. plus 45 minutes is 12:15 p.m. The hour hand creeps — halfway between 1 and 2 means about 1:30.`,
+    example: `<strong>Example:</strong> A movie starts at 4:35 p.m. and ends at 5:10 p.m. 4:35→5:00 is 25 min, plus 10 = <strong>35 minutes</strong>.`,
+    types: ["elapsedTime", "elapsedSplit", "elapsedEndTime"] },
+  { icon: "🧪", color: "c-pink", group: "Geometry, Measurement & Data",
+    title: "Measurement Word Problems",
+    blurb: "Liters, grams, meters and minutes hiding inside story problems.",
+    benchmarks: "MA.3.M.1.2",
+    teach: `Measurement problems are arithmetic with units attached. Underline the numbers <em>and</em> their units, decide if the story joins, separates, groups or shares, then compute. The answer needs its unit: "24" is not finished — "<strong>24 liters</strong>" is. No unit conversions needed in 3rd grade!`,
+    example: `<strong>Example:</strong> "A tank holds 90 liters. 35 liters are used. How much is left?" 90 − 35 = <strong>55 liters</strong>.`,
+    types: ["measurementWord", "measurementCompare"] },
+  { icon: "📊", color: "c-teal", group: "Geometry, Measurement & Data",
+    title: "Graphs & Data",
+    blurb: "Bar graphs, pictographs, line plots and circle graphs — read the scale first!",
+    benchmarks: "MA.3.DP.1.1 · 1.2",
+    teach: `First question on any graph: <strong>what is each mark worth?</strong> Bars may count by 2s or 5s, pictograph stars may stand for 4 students each. On a line plot, each ✕ is one item of <em>exactly</em> that value. Two-step data questions ("how many more… than… in all") need two reads and one calculation.`,
+    example: `<strong>Example:</strong> Cats bar reaches 15, Dogs reaches 10, Fish reaches 20. Cats + Dogs = 25, which is <strong>5 more</strong> than Fish.`,
+    types: ["dataChart", "dataDifference", "pictograph", "scaledBarRead", "linePlotRead", "representLinePlot", "circleGraphRead", "completeTable", "dataTwoStep"] },
+  { icon: "🏆", color: "c-sun", group: "Test Skills",
+    title: "FAST Format Training",
+    blurb: "Select-all, dropdowns, typed answers, two-parters — master every question style.",
+    benchmarks: "All categories",
+    teach: `The real FAST mixes formats. <strong>Select-all</strong>: you need every correct choice and no extras — check all five. <strong>Typed entry</strong>: no choices to rescue you, so estimate first to catch silly slips. <strong>Two-part</strong>: Part B often depends on Part A. <strong>Dropdowns</strong>: read the whole sentence with your choice filled in. Flag 🚩 hard ones and come back!`,
+    example: `<strong>Example:</strong> "Select all numbers greater than 4,500" — test each number one by one; 4,500 itself is <em>not</em> greater than 4,500.`,
+    types: ["evenOddSelect", "trueEquationSelect", "hotTextGreater", "regroupDropdowns", "factFamilyMatch", "unknownTwoPart", "areaExplain", "roundingInverse"] },
+];
+LESSONS.push(...TOPIC_LESSONS.map(({ icon, color, title, blurb, group }) =>
+  ({ icon, color, title, blurb, group })));
+
+function makeTopicLesson(lesson) {
+  return function topicLesson(root, complete) {
+    let correct = 0, answer = null, current = null, locked = false;
+    root.innerHTML = `
+      ${mascot(lesson.teach)}
+      <div class="card">
+        <h2>${lesson.icon} ${lesson.title}</h2>
+        <p class="exam-hint">Covers ${lesson.benchmarks} — the same benchmarks as the exam.</p>
+        <p class="big-text">${lesson.example}</p>
+      </div>
+      <div class="card">
+        <h2>⭐ Your mission: get 3 right</h2>
+        <p class="big-text" id="missionScore">⭐ 0 of 3</p>
+        <div id="missionBox"></div>
+        <div id="fb"></div>
+        <div class="btn-row">
+          <button type="button" class="btn" id="checkBtn">Check ✓</button>
+          <button type="button" class="btn ghost" id="skipBtn">New question 🎲</button>
+        </div>
+      </div>`;
+    const box = $("#missionBox", root);
+    const draw = () => {
+      box.innerHTML = questionBodyHTML(current, answer);
+      bindLessonInputs();
+    };
+    const next = () => {
+      const type = lesson.types[Math.floor(Math.random() * lesson.types.length)];
+      current = makeFastQuestion(rng, { kind: "other", type }, correct >= 2 ? 5 : 4);
+      answer = null; locked = false;
+      $("#fb", root).innerHTML = "";
+      draw();
+    };
+    function bindLessonInputs() {
+      const q = current;
+      const set = (v, redraw = true) => { answer = v; if (redraw) draw(); };
+      if (q.format === "mc") {
+        $$("#qChoices .choice", root).forEach((b) =>
+          b.addEventListener("click", () => set(+b.dataset.i)));
+      } else if (q.format === "multi" || q.format === "hotText") {
+        const sel = q.format === "multi" ? "#qChoices .choice" : "#qChoices .hot-token";
+        $$(sel, root).forEach((b) => b.addEventListener("click", () => {
+          const cur = new Set(Array.isArray(answer) ? answer : []);
+          const i = +b.dataset.i;
+          cur.has(i) ? cur.delete(i) : cur.add(i);
+          set([...cur]);
+        }));
+      } else if (q.format === "dropdown") {
+        $("#qDropdown", root).addEventListener("change", (e) =>
+          set(e.target.value === "" ? null : +e.target.value));
+      } else if (q.format === "entry") {
+        if (q.entry.kind === "fraction") {
+          const read = () => set([$("#entryN", root).value.trim(),
+            $("#entryD", root).value.trim()], false);
+          $("#entryN", root).addEventListener("input", read);
+          $("#entryD", root).addEventListener("input", read);
+        } else {
+          $("#entryNum", root).addEventListener("input", (e) =>
+            set(e.target.value.trim(), false));
+        }
+      } else if (q.format === "dropdowns") {
+        $$("[data-dropdown]", root).forEach((sel) =>
+          sel.addEventListener("change", (e) => {
+            const cur = Array.isArray(answer) ? [...answer] : Array(q.parts.length).fill(null);
+            cur[+e.target.dataset.dropdown] =
+              e.target.value === "" ? null : +e.target.value;
+            set(cur);
+          }));
+      } else if (q.format === "matchingGrid") {
+        $$("[data-match]", root).forEach((sel) =>
+          sel.addEventListener("change", (e) => {
+            const cur = Array.isArray(answer) ? [...answer] : Array(q.rows.length).fill(null);
+            cur[+e.target.dataset.match] = e.target.value || null;
+            set(cur);
+          }));
+      } else if (q.format === "matching") {
+        $$(".match-btn", root).forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const cur = Array.isArray(answer) ? [...answer] : Array(q.rows.length).fill(null);
+            cur[+btn.dataset.row] = btn.dataset.val === "true";
+            set(cur);
+          }));
+      } else if (q.format === "twoPart") {
+        $$("[data-part]", root).forEach((group) => {
+          const pi = +group.dataset.part;
+          $$(".choice", group).forEach((btn) =>
+            btn.addEventListener("click", () => {
+              const cur = Array.isArray(answer) ? [...answer] : Array(q.parts.length).fill(null);
+              cur[pi] = +btn.dataset.i;
+              set(cur);
+            }));
+        });
+      } else if (q.format === "model") {
+        $$("[data-cell]", root).forEach((cell) =>
+          cell.addEventListener("click", () => {
+            const i = +cell.dataset.cell;
+            set(answer === i + 1 ? i : i + 1);
+          }));
+      } else if (q.format === "plot") {
+        $$("[data-tick]", root).forEach((tick) =>
+          tick.addEventListener("click", () => set(+tick.dataset.tick)));
+      } else if (q.format === "order") {
+        $$("#qChoices .choice", root).forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const cur = Array.isArray(answer) ? [...answer] : [];
+            const i = +btn.dataset.i;
+            if (!cur.includes(i) && cur.length < q.choices.length) cur.push(i);
+            set(cur);
+          }));
+        const reset = $("#orderReset", root);
+        if (reset) reset.addEventListener("click", () => set([]));
+      } else if (q.format === "modelBuild") {
+        const [d, shaded] = Array.isArray(answer) ? answer : [4, 0];
+        const setParts = (nd) => {
+          const nd2 = Math.max(2, Math.min(12, nd));
+          set([nd2, Math.min(shaded, nd2)]);
+        };
+        const minus = $("#partsMinus", root), plus = $("#partsPlus", root);
+        if (minus) minus.addEventListener("click", () => setParts(d - 1));
+        if (plus) plus.addEventListener("click", () => setParts(d + 1));
+        $$("[data-cell]", root).forEach((cell) =>
+          cell.addEventListener("click", () => {
+            const i = +cell.dataset.cell;
+            set([d, shaded === i + 1 ? i : i + 1]);
+          }));
+      } else if (q.format === "gridDraw") {
+        $$("[data-point]", root).forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const cur = Array.isArray(answer) ? [...answer] : [];
+            const idx = cur.indexOf(btn.dataset.point);
+            if (idx >= 0) cur.splice(idx, 1);
+            else if (cur.length < 4) cur.push(btn.dataset.point);
+            set(cur);
+          }));
+      }
+    }
+    $("#skipBtn", root).addEventListener("click", next);
+    $("#checkBtn", root).addEventListener("click", () => {
+      if (locked) { next(); return; }
+      if (!isAnswered(current, answer)) {
+        setFeedback(root, "try", "✋ Answer first!", "Give your best answer, then press Check.");
+        return;
+      }
+      const pts = pointsFor(current, answer);
+      locked = true;
+      if (pts.earned >= pts.possible) {
+        correct++;
+        $("#missionScore", root).textContent = `⭐ ${correct} of 3`;
+        soundGood();
+        setFeedback(root, "good", "✅ Exactly right!",
+          `${promptHTML(current.why)}${correct >= 3 ? " Mission complete! 🎉" : " Press Check for the next one."}`);
+        if (correct >= 3) complete();
+      } else {
+        soundTry();
+        setFeedback(root, "try", pts.earned > 0 ? "🟡 Partly right — here's the trick:" : "💡 Not quite — here's the trick:",
+          `${promptHTML(current.why)} Press Check for a new question.`);
+      }
+    });
+    next();
+  };
+}
+
 const lessonRenderers = [
   /* 1 — Equal parts */
   function lesson1(root, complete) {
@@ -3920,6 +4186,7 @@ const lessonRenderers = [
     newRound();
   },
 ];
+lessonRenderers.push(...TOPIC_LESSONS.map(makeTopicLesson));
 
 /* Animated perfect-score gift, shown on the dashboard (map) once earned. */
 function giftHTML(id = "giftBanner") {
@@ -3945,17 +4212,25 @@ function showMap() {
   app.innerHTML = `
     <section class="hero">
       <h1>Your <span class="rainbow">Fraction Adventure</span> 🗺️</h1>
-      <p>Ten missions, from pizza slices to fraction tricks — then a real exam-style quiz.
+      <p>${LESSONS.length} missions covering every topic on the real FAST test — fractions, place value, multiplication, geometry, measurement and data — then the exam-style mock.
       ${doneCount ? `You've finished <strong>${doneCount} of ${LESSONS.length}</strong> missions. Keep going!` : "Start with Mission 1, or jump anywhere you like."}</p>
     </section>
     ${giftHTML()}
+    ${["Fractional Reasoning", "Number Sense & Additive Reasoning",
+      "Multiplicative Reasoning", "Geometry, Measurement & Data", "Test Skills"]
+      .map((group) => `
+    <h2 class="map-group">${group}</h2>
     <section class="map">
-      ${LESSONS.map((l, i) => `
-        <button type="button" class="level-card ${l.color}" data-lesson="${i}" style="animation-delay:${i * 0.07}s">
+      ${LESSONS.map((l, i) => ({ l, i }))
+        .filter(({ l }) => (l.group || "Fractional Reasoning") === group)
+        .map(({ l, i }) => `
+        <button type="button" class="level-card ${l.color}" data-lesson="${i}" style="animation-delay:${(i % 10) * 0.07}s">
           <span class="num">${i + 1}</span>
           ${progress.done[i] ? `<span class="done-badge" title="Mission complete">⭐</span>` : ""}
           <span class="icon">${l.icon}</span><h2>${l.title}</h2><p>${l.blurb}</p>
         </button>`).join("")}
+    </section>`).join("")}
+    <section class="map">
       <button type="button" class="level-card quiz-card" data-quiz="1" style="animation-delay:.45s">
         <span class="num" style="background:var(--sun);color:var(--ink)">🎓</span>
         ${bestForMode("fractions") || bestForMode("full") ? `<span class="done-badge" title="Best fractions score">🏅 ${bestForMode("fractions") || bestForMode("full")}</span>` : ""}
