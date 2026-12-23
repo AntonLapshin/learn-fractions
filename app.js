@@ -3017,13 +3017,14 @@ function visualHTML(v) {
   }
   if (v.kind === "lShape") {
     const scale = 22, W = v.w * scale, H = v.h * scale, cw = v.cutW * scale, ch = v.cutH * scale;
-    return `<div class="q-visual"><svg class="lshape-visual" viewBox="0 0 ${W + 30} ${H + 30}" role="img"
+    const ox = 34, oy = 30; // margins so labels sit beside the side they measure
+    return `<div class="q-visual"><svg class="lshape-visual" viewBox="0 0 ${W + ox + 34} ${H + oy + 16}" role="img"
       aria-label="L-shaped figure">
-      <polygon points="10,10 ${W + 10},10 ${W + 10},${H - ch + 10} ${W - cw + 10},${H - ch + 10} ${W - cw + 10},${H + 10} 10,${H + 10}"/>
-      <text x="${W / 2 + 10}" y="${H + 28}">${v.w}</text>
-      <text x="0" y="${H / 2 + 10}">${v.h}</text>
-      ${v.labels ? `<text x="${W - cw / 2 + 10}" y="${H - ch + 4}">${v.cutW}</text>
-      <text x="${W - cw + 14}" y="${H - ch / 2 + 14}">${v.cutH}</text>` : ""}</svg></div>`;
+      <polygon points="${ox},${oy} ${W + ox},${oy} ${W + ox},${H - ch + oy} ${W - cw + ox},${H - ch + oy} ${W - cw + ox},${H + oy} ${ox},${H + oy}"/>
+      <text x="${W / 2 + ox}" y="${oy - 10}" text-anchor="middle">${v.w}</text>
+      <text x="${ox - 10}" y="${H / 2 + oy + 5}" text-anchor="end">${v.h}</text>
+      ${v.labels ? `<text x="${W - cw / 2 + ox}" y="${H - ch + oy - 8}" text-anchor="middle">${v.cutW}</text>
+      <text x="${W - cw + ox + 10}" y="${H - ch / 2 + oy + 5}">${v.cutH}</text>` : ""}</svg></div>`;
   }
   if (v.kind === "barModel") return `<span class="bar-model" role="img" aria-label="Fraction bar model">${Array.from({ length: v.d }, (_, i) => `<span class="${i < v.n ? "on" : ""}"></span>`).join("")}</span>`;
   if (v.kind === "lineFigure") {
@@ -3048,10 +3049,10 @@ function visualHTML(v) {
       ticks += `<line x1="${x}" y1="70" x2="${x}" y2="${tall ? 42 : mid ? 52 : 60}"/>`;
       if (tall) ticks += `<text x="${x}" y="92" text-anchor="middle">${i / 4}</text>`;
     }
-    return `<svg class="ruler-visual" viewBox="0 0 300 105" role="img" aria-label="Ruler measuring a ribbon">
+    return `<svg class="ruler-visual" viewBox="0 0 330 105" role="img" aria-label="Ruler measuring a ribbon">
       <rect x="20" y="18" width="${end}" height="16" class="ribbon"/>
       <rect x="20" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
-      <text x="${20 + total * unit}" y="92" text-anchor="end">inches</text></svg>`;
+      <text x="${24 + total * unit}" y="62">in.</text></svg>`;
   }
   if (v.kind === "clock") {
     const minA = v.minute * 6 - 90, hourA = ((v.hour % 12) + v.minute / 60) * 30 - 90;
@@ -3121,16 +3122,20 @@ function visualHTML(v) {
       </div></div>`;
   }
   if (v.kind === "cmRuler") {
-    const total = v.len + 2, unit = 260 / total;
+    const total = v.len + 2, unit = 500 / total;
+    const labelEvery = total > 12 ? 2 : 1;
     let ticks = "";
     for (let i = 0; i <= total; i++) {
-      const x = 20 + i * unit;
-      ticks += `<line x1="${x}" y1="70" x2="${x}" y2="46"/><text x="${x}" y="92" text-anchor="middle">${i}</text>`;
+      const x = 24 + i * unit;
+      ticks += `<line x1="${x}" y1="70" x2="${x}" y2="${i % labelEvery === 0 ? 44 : 56}"/>`;
+      if (i % labelEvery === 0) {
+        ticks += `<text x="${x}" y="94" text-anchor="middle">${i}</text>`;
+      }
     }
-    return `<svg class="ruler-visual" viewBox="0 0 300 105" role="img" aria-label="Centimeter ruler">
-      <rect x="20" y="18" width="${v.len * unit}" height="16" class="ribbon"/>
-      <rect x="20" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
-      <text x="${20 + total * unit}" y="92" text-anchor="end">cm</text></svg>`;
+    return `<svg class="ruler-visual" viewBox="0 0 580 108" role="img" aria-label="Centimeter ruler">
+      <rect x="24" y="16" width="${v.len * unit}" height="16" class="ribbon"/>
+      <rect x="24" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
+      <text x="${24 + total * unit + 8}" y="62">cm</text></svg>`;
   }
   if (v.kind === "linePlot") {
     const maxC = Math.max(3, ...v.counts);
@@ -4614,12 +4619,11 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
           const top = info.level === 5 ? 260 : LEVEL_INFO[info.level - 1].min;
           const height = ((top - info.min) / 120) * 100;
           return `<div class="level-band level-${info.level}${info.level === level ? " current" : ""}"
-            style="height:${height}%">
-            <span class="level-range">${info.min}${info.level === 5 ? "" : ""}</span>
+            style="flex:${height} 0 auto">
+            <span class="level-range">${info.level === level ? '<span class="level-marker-inline">▶</span>' : ""}${info.min}</span>
             <span class="level-text"><strong>Level ${info.level} ${info.name}:</strong> ${info.text}</span>
           </div>`;
         }).join("")}
-        <div class="level-marker" style="bottom:${scalePct(estimatedScale)}%"></div>
       </div>
     </div>
     <h3>How Does Your Student's Score Compare?</h3>

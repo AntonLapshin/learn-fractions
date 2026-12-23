@@ -419,9 +419,9 @@ input[type="range"] { width: 100%; height: 44px; accent-color: var(--coral); cur
 .level-score-box { align-self: center; background: #f7e08b; border: 2px solid #d9b93a;
   padding: 18px 10px; text-align: center; font-weight: 700; }
 .level-score-box strong { font-size: 1.7rem; }
-.level-bands { position: relative; display: flex; flex-direction: column; min-height: 330px; }
+.level-bands { position: relative; display: flex; flex-direction: column; min-height: 360px; }
 .level-band { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center;
-  border: 1px solid #999; padding: 6px 12px 6px 0; background: #fff; }
+  border: 1px solid #999; padding: 8px 12px 8px 0; background: #fff; min-height: 58px; box-sizing: border-box; }
 .level-band.current { background: #f7e08b; }
 .level-band.level-1, .level-band.level-2 { background: #fdf6d8; }
 .level-band.current.level-1, .level-band.current.level-2 { background: #f7e08b; }
@@ -527,3 +527,5 @@ input[type="range"] { width: 100%; height: 44px; accent-color: var(--coral); cur
 .parent-panel table{width:100%;border-collapse:collapse;font-size:.92rem}
 .parent-panel td,.parent-panel th{padding:5px 8px;border-bottom:1px solid #eee;text-align:left}
 .drill-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+
+.level-marker-inline { color: #c0392b; margin-right: 3px; }
