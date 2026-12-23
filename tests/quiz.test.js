@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { makeRng, generateQuiz, generateFullMock, makeQuestion, fractionChoices,
   sameValue, QUIZ_PLAN, FAST_DENOMS, isAnswered, isCorrectAnswer,
   examSlots, makeFastQuestion, difficultyForTheta, updateAbility,
-  estimateScaleScore, estimateWithUncertainty, pointsFor, TYPE_BENCHMARK,
+  estimateScaleScore, estimateWithUncertainty, pointsFor, visualHTML, TYPE_BENCHMARK,
   ALL_EXAM_TYPES, levelForScore, percentileForScore, answerFeedback } = require("../app.js");
 
 const valueOf = (c) => (Array.isArray(c) ? c[0] / c[1] : c);
@@ -420,5 +420,28 @@ test("calibration recovers simulated ability across the scale", () => {
     const median = estimates[30];
     assert.ok(Math.abs(median - trueTheta) <= 7,
       `true ${trueTheta} median estimate ${median}`);
+  }
+});
+
+test("every generated visual actually renders", () => {
+  const kinds = new Set();
+  for (let seed = 1; seed <= 200; seed++) {
+    for (const tier of [1, 3, 5]) {
+      const rng = makeRng(seed * 100 + tier);
+      for (const slot of examSlots(rng, "full")) {
+        const q = makeFastQuestion(rng, slot, tier);
+        const visuals = [q.visual,
+          ...((q.choices || []).map((c) => c && c.visual)),
+          ...((q.rows || []).map((r) => r.visual))].filter(Boolean);
+        for (const v of visuals) {
+          kinds.add(v.kind);
+          assert.ok(visualHTML(v).length > 0, `visual ${v.kind} renders (${q.type})`);
+        }
+      }
+    }
+  }
+  for (const k of ["pointPair", "pointChoices", "wholePointPair", "scaledChart",
+    "linePlot", "circleGraph", "clock", "lShape"]) {
+    assert.ok(kinds.has(k), `visual kind ${k} exercised`);
   }
 });

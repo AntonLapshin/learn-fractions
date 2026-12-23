@@ -1164,7 +1164,7 @@ function makeHardOtherQuestion(rng, type, difficulty, FQ, name) {
     }
     case "dataDifference": {
       const labels = ["Cats", "Dogs", "Fish", "Birds"];
-      const values = labels.map(() => randInt(rng, 4, 16));
+      const values = labels.map(() => randInt(rng, 2, 8) * 2);
       const correct = values[0] + values[1];
       const { choices, answerIndex } = makeChoices(rng, String(correct),
         [String(Math.abs(values[0] - values[1])), String(correct + values[2]), String(Math.max(...values))]);
@@ -2339,16 +2339,18 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
     }
     case "linePlotRead": {
       const values = [2, 3, 4, 5, 6];
-      const counts = values.map(() => randInt(rng, 0, 5));
-      if (counts.every((c) => c === 0)) counts[2] = 3;
+      let counts = values.map(() => randInt(rng, 0, 5));
+      while (counts.filter((c) => c === Math.max(...counts)).length !== 1) {
+        counts = values.map(() => randInt(rng, 0, 5));
+      }
       const idx = counts.indexOf(Math.max(...counts));
       return mc({ category: GEO, benchmark: "MA.3.DP.1.2", skill: "Reading graphs",
         visual: { kind: "linePlot", values, counts, unit: "inches" },
-        prompt: `The line plot shows the lengths of ribbons, in inches. Which length is shown most often?`,
+        prompt: `The line plot shows ribbon lengths. Each ✕ stands for one ribbon of exactly that length. Which length do the most ribbons have?`,
         correct: `${values[idx]} inches`,
         distractors: values.filter((_, i) => i !== idx).slice(0, 3).map((v) => `${v} inches`),
         meta: { values, counts },
-        why: `The tallest stack of Xs is above ${values[idx]} inches, with ${counts[idx]} ribbons.` });
+        why: `Count the ✕s in each stack — each ✕ is one ribbon of exactly that length (a 3-inch ribbon counts only in the 3-inch stack). The tallest stack is ${values[idx]} inches, with ${counts[idx]} ribbons.` });
     }
     case "circleGraphRead": {
       const labels = ["Soccer", "Art", "Music", "Chess"];
@@ -2808,11 +2810,314 @@ function answerFeedback(q, a) {
   return { status: "wrong", missed: [], extra: [] };
 }
 
+/* ----- fraction / manipulative rendering ----- */
+const fracHTML = (n, d, cls = "") =>
+  `<span class="frac ${cls}"><span class="top">${n}</span><span class="bot">${d}</span></span>`;
+const fracColorHTML = (n, d, cls = "") =>
+  `<span class="frac ${cls}"><span class="top coral">${n}</span><span class="bot teal">${d}</span></span>`;
+
+function barHTML(n, d, { interactive = false, teal = false, label = true } = {}) {
+  const cells = Array.from({ length: d }, (_, i) => {
+    const on = i < n ? " on" : "";
+    return interactive
+      ? `<button type="button" class="cell${on}" data-cell="${i}" aria-label="Part ${i + 1} of ${d}${i < n ? ", shaded" : ""}"></button>`
+      : `<div class="cell${on}"></div>`;
+  }).join("");
+  return `<div><div class="bar${teal ? " teal-bar" : ""}${interactive ? "" : " static"}" role="img"
+    aria-label="Fraction bar model">${cells}</div>
+    ${label ? `<div class="bar-label"><span>0</span><span></span><span>1 whole</span></div>` : ""}</div>`;
+}
+
+function pizzaSVG(shaded, d, { interactive = false } = {}) {
+  // shaded: Set of slice indexes, or a count (first n slices)
+  const isOn = (i) => (shaded instanceof Set ? shaded.has(i) : i < shaded);
+  const cx = 100, cy = 100, r = 86;
+  let slices = "";
+  for (let i = 0; i < d; i++) {
+    const a0 = (i / d) * Math.PI * 2 - Math.PI / 2, a1 = ((i + 1) / d) * Math.PI * 2 - Math.PI / 2;
+    const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
+    const x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    const on = isOn(i);
+    const mid = (a0 + a1) / 2;
+    const px = cx + r * 0.58 * Math.cos(mid), py = cy + r * 0.58 * Math.sin(mid);
+    slices += `<path class="slice" data-slice="${i}" d="M${cx} ${cy} L${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z"
+      fill="${on ? "#ff6b6b" : "#ffd93d"}" stroke="#fffdf7" stroke-width="4" stroke-linejoin="round"
+      ${interactive ? `tabindex="0" role="button" aria-label="Slice ${i + 1} of ${d}${on ? ", shaded" : ""}. Press Enter to shade or unshade."` : ""}/>`;
+    if (on) slices += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="10" fill="#c93b3b" stroke="#a82e2e" stroke-width="2" pointer-events="none"/>`;
+  }
+  const count = shaded instanceof Set ? shaded.size : shaded;
+  return `<svg class="pizza" viewBox="0 0 200 200" role="img" aria-label="Pizza model">
+    <circle cx="100" cy="100" r="96" fill="#f2b25c"/><circle cx="100" cy="100" r="96" fill="none" stroke="#d98e35" stroke-width="3"/>
+    ${slices}<circle cx="100" cy="100" r="7" fill="#fffdf7"/></svg>`;
+}
+
+function numberLineHTML(n, d, { interactive = false } = {}) {
+  const ticks = Array.from({ length: d + 1 }, (_, i) => {
+    const label = i === 0 ? "0" : i === d ? "1" : fracHTML(i, d);
+    return interactive
+      ? `<button type="button" class="tick" data-tick="${i}" style="left:${(i / d) * 100}%" aria-label="Jump to ${i} of ${d}"><span class="tick-label">${label}</span></button>`
+      : `<span class="tick" style="left:${(i / d) * 100}%"><span class="tick-label">${label}</span></span>`;
+  }).join("");
+  return `<div class="nline"><div class="fill" style="width:${(n / d) * 100}%"></div>
+    <div class="hopper" style="left:${(n / d) * 100}%">🐰</div>${ticks}</div>`;
+}
+
+function visualHTML(v) {
+  if (!v) return "";
+  if (v.kind === "pizza") return `<div class="stage"><div class="pizza-wrap">${pizzaSVG(v.n, v.d)}</div></div>`;
+  if (v.kind === "bar") return `<div class="q-visual">${barHTML(v.n, v.d)}</div>`;
+  if (v.kind === "numberLine") return `<div class="q-visual" style="padding-bottom:34px">${numberLineHTML(v.n, v.d)}</div>`;
+  if (v.kind === "array") return `<div class="array-grid" role="img" aria-label="Array model"
+    style="grid-template-columns:repeat(${v.cols}, 26px)">
+    ${Array.from({ length: v.rows * v.cols }, () => `<span></span>`).join("")}</div>`;
+  if (v.kind === "rectangle") return `<div class="rect-visual" role="img"
+    aria-label="Rectangle ${v.w} by ${v.h}">
+    <span class="rect-w">${v.w}</span><div class="rect-box" style="width:${Math.min(320, v.w * 26)}px;height:${typeof v.h === "number" ? Math.min(200, v.h * 26) : 120}px"></div>
+    <span class="rect-h">${v.h}</span></div>`;
+  if (v.kind === "dataChart" || v.kind === "scaledChart") {
+    const scale = v.scale || (Math.max(...v.values) > 10 ? 5 : 2);
+    const top = Math.max(scale, Math.ceil(Math.max(...v.values) / scale) * scale);
+    const plotX = 56, plotW = 340, plotY = 18, plotH = 168;
+    const y = (val) => plotY + plotH - (val / top) * plotH;
+    let grid = "";
+    for (let g = 0; g <= top; g += scale) {
+      grid += `<line x1="${plotX}" y1="${y(g)}" x2="${plotX + plotW}" y2="${y(g)}" class="chart-grid"/>
+        <text x="${plotX - 8}" y="${y(g) + 5}" text-anchor="end" class="chart-axis-text">${g}</text>`;
+    }
+    const slot = plotW / v.labels.length, barW = Math.min(56, slot * 0.58);
+    const bars = v.labels.map((l, i) => {
+      const cx = plotX + slot * i + slot / 2;
+      return `<rect x="${cx - barW / 2}" y="${y(v.values[i])}" width="${barW}"
+          height="${plotY + plotH - y(v.values[i])}" class="chart-bar"/>
+        <text x="${cx}" y="${plotY + plotH + 24}" text-anchor="middle" class="chart-label">${l}</text>`;
+    }).join("");
+    return `<svg class="scaled-chart-svg" viewBox="0 0 430 222" role="img" aria-label="Bar graph">
+      ${grid}<line x1="${plotX}" y1="${plotY}" x2="${plotX}" y2="${plotY + plotH}" class="chart-axis-line"/>
+      <line x1="${plotX}" y1="${plotY + plotH}" x2="${plotX + plotW}" y2="${plotY + plotH}" class="chart-axis-line"/>
+      ${bars}</svg>`;
+  }
+  if (v.kind === "dataTable") return `<table class="data-table" aria-label="Data table">
+    <thead><tr>${v.labels.map((l) => `<th>${l}</th>`).join("")}</tr></thead>
+    <tbody><tr>${v.values.map((x) => `<td>${x}</td>`).join("")}</tr></tbody></table>`;
+  if (v.kind === "shape") {
+    const shapes = {
+      trapezoid: "35,20 85,20 115,85 5,85",
+      parallelogram: "35,20 110,20 85,85 10,85",
+      rectangle: "15,25 105,25 105,80 15,80",
+      square: "30,15 90,15 90,75 30,75",
+      rhombus: "60,8 105,50 60,92 15,50",
+      triangle: "60,12 110,88 10,88",
+      isoscelesTriangle: "60,12 105,88 15,88",
+      scaleneTriangle: "25,15 112,88 8,78",
+    };
+    return `<svg class="shape-visual" viewBox="0 0 120 100" role="img" aria-label="Geometric figure">
+      <polygon points="${shapes[v.shape] || shapes.rectangle}"/></svg>`;
+  }
+  if (v.kind === "measuringCup") {
+    const pct = (v.n / v.d) * 100;
+    return `<div class="cup-wrap" role="img" aria-label="Measuring cup">
+      <div class="cup"><div class="cup-water" style="height:${pct}%"></div>
+      ${Array.from({ length: 5 }, (_, i) =>
+        `<span class="cup-tick" style="bottom:${i * 25}%"><small>${i === 0 ? "0" : i === 2 ? "1/2" : i === 4 ? "1 cup" : ""}</small></span>`).join("")}
+      </div></div>`;
+  }
+  if (v.kind === "lShape") {
+    const scale = 22, W = v.w * scale, H = v.h * scale, cw = v.cutW * scale, ch = v.cutH * scale;
+    const ox = 34, oy = 44; // margins so labels sit beside the side they measure
+    return `<div class="q-visual"><svg class="lshape-visual" viewBox="0 0 ${W + ox + 34} ${H + oy + 16}" role="img"
+      aria-label="L-shaped figure">
+      <polygon points="${ox},${oy} ${W + ox},${oy} ${W + ox},${H - ch + oy} ${W - cw + ox},${H - ch + oy} ${W - cw + ox},${H + oy} ${ox},${H + oy}"/>
+      <line x1="${ox}" y1="${oy - 16}" x2="${W + ox}" y2="${oy - 16}" class="dim-line"/>
+      <line x1="${ox}" y1="${oy - 22}" x2="${ox}" y2="${oy - 10}" class="dim-line"/>
+      <line x1="${W + ox}" y1="${oy - 22}" x2="${W + ox}" y2="${oy - 10}" class="dim-line"/>
+      <text x="${W / 2 + ox}" y="${oy - 22}" text-anchor="middle">${v.w}</text>
+      <text x="${ox - 10}" y="${H / 2 + oy + 5}" text-anchor="end">${v.h}</text>
+      ${v.labels ? `<text x="${W - cw / 2 + ox}" y="${H - ch + oy - 8}" text-anchor="middle">${v.cutW}</text>
+      <text x="${W - cw + ox + 10}" y="${H - ch / 2 + oy + 5}">${v.cutH}</text>` : ""}</svg></div>`;
+  }
+  if (v.kind === "barModel") return `<span class="bar-model" role="img" aria-label="Fraction bar model">${Array.from({ length: v.d }, (_, i) => `<span class="${i < v.n ? "on" : ""}"></span>`).join("")}</span>`;
+  if (v.kind === "lineFigure") {
+    const fig = {
+      "parallel lines": `<line x1="30" y1="45" x2="270" y2="45"/><line x1="30" y1="105" x2="270" y2="105"/><path d="M140 38 l12 7 l-12 7" fill="none"/><path d="M140 98 l12 7 l-12 7" fill="none"/>`,
+      "perpendicular lines": `<line x1="150" y1="15" x2="150" y2="135"/><line x1="40" y1="100" x2="260" y2="100"/><path d="M150 82 h18 v18" fill="none"/>`,
+      "intersecting lines": `<line x1="40" y1="130" x2="260" y2="20"/><line x1="40" y1="30" x2="260" y2="120"/>`,
+      "a line segment": `<line x1="60" y1="75" x2="240" y2="75"/><circle cx="60" cy="75" r="7" class="dot"/><circle cx="240" cy="75" r="7" class="dot"/>`,
+      "a ray": `<line x1="60" y1="75" x2="255" y2="75"/><circle cx="60" cy="75" r="7" class="dot"/><path d="M240 62 l22 13 l-22 13" fill="none"/>`,
+      "a line": `<line x1="45" y1="75" x2="255" y2="75"/><path d="M62 62 l-22 13 l22 13" fill="none"/><path d="M238 62 l22 13 l-22 13" fill="none"/>`,
+    }[v.figure];
+    return `<svg class="line-figure" viewBox="0 0 300 150" role="img" aria-label="Geometric figure">${fig}</svg>`;
+  }
+  if (v.kind === "pictograph") return `<div class="pictograph" role="img" aria-label="Pictograph, each star represents ${v.scale} students">
+    ${v.labels.map((label, i) => `<div class="picto-row"><span class="picto-label">${label}</span><span class="picto-icons">${"★".repeat(v.icons[i])}</span></div>`).join("")}
+    <div class="picto-key">Key: ★ = ${v.scale} students</div></div>`;
+  if (v.kind === "ruler") {
+    const total = v.whole + 1, unit = 260 / total, end = (v.whole + v.n / v.d) * unit;
+    let ticks = "";
+    for (let i = 0; i <= total * 4; i++) {
+      const x = 20 + i * unit / 4, tall = i % 4 === 0, mid = i % 2 === 0;
+      ticks += `<line x1="${x}" y1="70" x2="${x}" y2="${tall ? 42 : mid ? 52 : 60}"/>`;
+      if (tall) ticks += `<text x="${x}" y="92" text-anchor="middle">${i / 4}</text>`;
+    }
+    return `<svg class="ruler-visual" viewBox="0 0 330 105" role="img" aria-label="Ruler measuring a ribbon">
+      <rect x="20" y="18" width="${end}" height="16" class="ribbon"/>
+      <rect x="20" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
+      <text x="${24 + total * unit}" y="62">in.</text></svg>`;
+  }
+  if (v.kind === "clock") {
+    const minA = v.minute * 6 - 90, hourA = ((v.hour % 12) + v.minute / 60) * 30 - 90;
+    const hand = (a, len) => [75 + len * Math.cos(a * Math.PI / 180), 75 + len * Math.sin(a * Math.PI / 180)];
+    // numbers inside the minute ticks
+    const [hx, hy] = hand(hourA, 34), [mx, my] = hand(minA, 50);
+    let nums = "";
+    for (let m = 0; m < 60; m++) {
+      const a = m * 6 - 90, big = m % 5 === 0;
+      const r1 = big ? 62 : 66;
+      nums += `<line x1="${75 + r1 * Math.cos(a * Math.PI / 180)}" y1="${75 + r1 * Math.sin(a * Math.PI / 180)}"
+        x2="${75 + 69 * Math.cos(a * Math.PI / 180)}" y2="${75 + 69 * Math.sin(a * Math.PI / 180)}"
+        class="${big ? "clock-tick-big" : "clock-tick"}"/>`;
+    }
+    for (let i = 1; i <= 12; i++) {
+      const a = i * 30 - 90;
+      nums += `<text x="${75 + 52 * Math.cos(a * Math.PI / 180)}" y="${79 + 52 * Math.sin(a * Math.PI / 180)}" text-anchor="middle">${i}</text>`;
+    }
+    return `<svg class="clock-visual" viewBox="0 0 150 150" role="img" aria-label="Analog clock">
+      <circle cx="75" cy="75" r="70"/>${nums}
+      <line x1="75" y1="75" x2="${hx}" y2="${hy}" class="hour-hand"/>
+      <line x1="75" y1="75" x2="${mx}" y2="${my}" class="minute-hand"/>
+      <circle cx="75" cy="75" r="4" class="dot"/></svg>`;
+  }
+  if (v.kind === "counters") return `<div class="counters" role="img" aria-label="${v.total} stars">
+    ${Array.from({ length: v.total }, (_, i) => `<span class="${i < v.highlighted ? "on" : ""}">⭐</span>`).join("")}</div>`;
+  if (v.kind === "twoBars") {
+    const side = (fr, teal) => {
+      if (!fr) return "";
+      const wholes = Math.max(1, Math.ceil(fr[0] / fr[1]));
+      const bars = Array.from({ length: wholes }, (_, w) =>
+        barHTML(Math.max(0, Math.min(fr[1], fr[0] - w * fr[1])), fr[1], { teal, label: false })).join("");
+      return `<div class="compare-side">${v.hideLabels ? "" : fracHTML(fr[0], fr[1])}${bars}</div>`;
+    };
+    return `<div class="compare-grid" style="grid-template-columns:${v.b ? "1fr auto 1fr" : "1fr"}">
+      ${side(v.a, false)}${v.b ? `<div class="vs">vs</div>${side(v.b, true)}` : ""}</div>`;
+  }
+  if (v.kind === "unequalBar") {
+    const total = v.parts.reduce((x, y) => x + y, 0);
+    return `<div class="bar static" role="img" aria-label="Fraction bar model">${v.parts.map((p, i) =>
+      `<div class="cell${i < v.shaded ? " on" : ""}" style="flex:${p}"></div>`).join("")}</div>`;
+  }
+  if (v.kind === "baseTen") {
+    const group = (count, cls, label) => `<div class="base-ten-group"><div class="base-ten-blocks">
+      ${Array.from({ length: Math.min(count, 20) }, () => `<span class="${cls}"></span>`).join("")}
+      </div><small>${label}</small></div>`;
+    return `<div class="base-ten" role="img" aria-label="Base ten model">
+      ${group(v.t, "bt-thousand", "thousands")}${group(v.h, "bt-hundred", "hundreds")}
+      ${group(v.te, "bt-ten", "tens")}${group(v.o, "bt-one", "ones")}</div>`;
+  }
+  if (v.kind === "wholeLine") {
+    const ticks = Math.round((v.max - v.min) / v.scale);
+    return `<div class="q-visual pair-lines" role="img" aria-label="Number line">
+      <div class="pair-line-row"><span class="pair-label">P</span><div class="pair-line">
+      ${Array.from({ length: ticks + 1 }, (_, i) =>
+        `<span class="pair-tick" style="left:${(i / ticks) * 100}%"></span>`).join("")}
+      <span class="pair-point" style="left:${((v.value - v.min) / (v.max - v.min)) * 100}%"><small>P</small>●</span>
+      <span class="pair-end left">${commas(v.min)}</span>
+      <span class="pair-end right">${commas(v.max)}</span></div></div></div>`;
+  }
+  if (v.kind === "thermometer") {
+    const pct = Math.max(0, Math.min(100, v.temp));
+    return `<div class="thermo-wrap" role="img" aria-label="Thermometer">
+      <div class="thermo"><div class="thermo-fill" style="height:${pct}%"></div>
+      ${[0, 20, 40, 60, 80, 100].map((t) =>
+        `<span class="thermo-tick" style="bottom:${t}%"><small>${t}°F</small></span>`).join("")}
+      </div></div>`;
+  }
+  if (v.kind === "beaker") {
+    const pct = (v.level / v.max) * 100;
+    return `<div class="cup-wrap" role="img" aria-label="Beaker">
+      <div class="cup beaker"><div class="cup-water" style="height:${pct}%"></div>
+      ${[0, 100, 200, 300, 400, 500].map((t) =>
+        `<span class="cup-tick" style="bottom:${(t / v.max) * 100}%"><small>${t} mL</small></span>`).join("")}
+      </div></div>`;
+  }
+  if (v.kind === "cmRuler") {
+    const total = v.len + 2, unit = 500 / total;
+    const labelEvery = total > 12 ? 2 : 1;
+    let ticks = "";
+    for (let i = 0; i <= total; i++) {
+      const x = 24 + i * unit;
+      ticks += `<line x1="${x}" y1="70" x2="${x}" y2="${i % labelEvery === 0 ? 44 : 56}"/>`;
+      if (i % labelEvery === 0) {
+        ticks += `<text x="${x}" y="94" text-anchor="middle">${i}</text>`;
+      }
+    }
+    return `<svg class="ruler-visual" viewBox="0 0 580 108" role="img" aria-label="Centimeter ruler">
+      <rect x="24" y="16" width="${v.len * unit}" height="16" class="ribbon"/>
+      <rect x="24" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
+      <text x="${24 + total * unit + 8}" y="62">cm</text></svg>`;
+  }
+  if (v.kind === "pointPair" || v.kind === "pointChoices" || v.kind === "wholePointPair") {
+    const row = (label, frac, ticks, left, right) => `
+      <div class="pair-line-row"><span class="pair-label">${label}</span>
+        <div class="pair-line">
+          ${Array.from({ length: ticks + 1 }, (_, i) =>
+            `<span class="pair-tick" style="left:${(i / ticks) * 100}%"></span>`).join("")}
+          <span class="pair-point" style="left:${frac * 100}%"><small>${label}</small>●</span>
+          <span class="pair-end left">${left}</span><span class="pair-end right">${right}</span>
+        </div></div>`;
+    if (v.kind === "wholePointPair") {
+      const ticks = Math.round((v.max - v.min) / 100);
+      return `<div class="q-visual pair-lines" role="img" aria-label="Two number lines">
+        ${row(v.labels[0], (v.a - v.min) / (v.max - v.min), ticks, commas(v.min), commas(v.max))}
+        ${row(v.labels[1], (v.b - v.min) / (v.max - v.min), ticks, commas(v.min), commas(v.max))}
+      </div>`;
+    }
+    if (v.kind === "pointPair") {
+      const d = v.a[1];
+      return `<div class="q-visual pair-lines" role="img" aria-label="Two number lines">
+        ${row(v.labels[0], v.a[0] / d, d, "0", "1")}
+        ${row(v.labels[1], v.b[0] / d, d, "0", "1")}
+      </div>`;
+    }
+    const max = v.max || 1;
+    const rows = [];
+    if (v.base) rows.push(row("★", v.base[0] / v.base[1] / max, v.base[1] * max, "0", String(max)));
+    v.points.forEach((p, i) => rows.push(
+      row(v.labels[i], p[0] / p[1] / max, p[1] * max, "0", String(max))));
+    return `<div class="q-visual pair-lines" role="img" aria-label="Number lines">${rows.join("")}</div>`;
+  }
+  if (v.kind === "linePlot") {
+    const maxC = Math.max(3, ...v.counts);
+    return `<div class="line-plot" role="img" aria-label="Line plot">
+      ${v.values.map((val, i) => `<div class="lp-col">
+        <div class="lp-xs" style="min-height:${maxC * 18}px">${"✕".repeat(v.counts[i]).split("").map((x) => `<span>${x}</span>`).join("")}</div>
+        <div class="lp-axis"></div><span>${val}</span></div>`).join("")}
+      <div class="lp-unit">${v.unit || ""}</div></div>`;
+  }
+  if (v.kind === "circleGraph") {
+    const total = v.values.reduce((x, y) => x + y, 0);
+    const colors = ["#ff6b6b", "#4ecdc4", "#ffd93d", "#a78bfa"];
+    let acc = 0;
+    const slices = v.values.map((val, i) => {
+      const a0 = (acc / total) * Math.PI * 2 - Math.PI / 2; acc += val;
+      const a1 = (acc / total) * Math.PI * 2 - Math.PI / 2;
+      const x0 = 80 + 70 * Math.cos(a0), y0 = 80 + 70 * Math.sin(a0);
+      const x1 = 80 + 70 * Math.cos(a1), y1 = 80 + 70 * Math.sin(a1);
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      return `<path d="M80 80 L${x0.toFixed(1)} ${y0.toFixed(1)} A70 70 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${colors[i]}" stroke="#fff" stroke-width="2"/>`;
+    }).join("");
+    return `<div class="circle-graph" role="img" aria-label="Circle graph">
+      <svg viewBox="0 0 160 160" class="circle-svg">${slices}</svg>
+      <ul class="circle-legend">${v.labels.map((l, i) =>
+        `<li><span class="legend-dot" style="background:${colors[i]}"></span>${l}: ${v.values[i]} students</li>`).join("")}</ul></div>`;
+  }
+  return "";
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { DENOMS, FAST_DENOMS, gcd, simplify, sameValue, makeRng, fractionChoices,
     makeQuestion, makeFastFractionQuestion, makeFastOtherQuestion, makeFastQuestion,
     examSlots, difficultyForTheta, updateAbility, estimateScaleScore, estimateWithUncertainty,
-    pointsFor, isRectanglePoints, TYPE_BENCHMARK, ALL_EXAM_TYPES, BANK_TYPES,
+    pointsFor, isRectanglePoints, visualHTML, TYPE_BENCHMARK, ALL_EXAM_TYPES, BANK_TYPES,
     FAST_MOCK_PLANS, FRACTION_TYPES_BY_BENCHMARK, levelForScore,
     percentileForScore, DIFFICULTY_SCORES, generateQuiz, generateFullMock,
     QUIZ_PLAN, FAST_FRACTION_PLAN, isAnswered, isCorrectAnswer,
@@ -2882,288 +3187,6 @@ function confetti(count = 70) {
 }
 const announce = (msg) => { $("#live").textContent = msg; };
 const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
-
-/* ----- fraction / manipulative rendering ----- */
-const fracHTML = (n, d, cls = "") =>
-  `<span class="frac ${cls}"><span class="top">${n}</span><span class="bot">${d}</span></span>`;
-const fracColorHTML = (n, d, cls = "") =>
-  `<span class="frac ${cls}"><span class="top coral">${n}</span><span class="bot teal">${d}</span></span>`;
-
-function barHTML(n, d, { interactive = false, teal = false, label = true } = {}) {
-  const cells = Array.from({ length: d }, (_, i) => {
-    const on = i < n ? " on" : "";
-    return interactive
-      ? `<button type="button" class="cell${on}" data-cell="${i}" aria-label="Part ${i + 1} of ${d}${i < n ? ", shaded" : ""}"></button>`
-      : `<div class="cell${on}"></div>`;
-  }).join("");
-  return `<div><div class="bar${teal ? " teal-bar" : ""}${interactive ? "" : " static"}" role="img"
-    aria-label="Fraction bar model">${cells}</div>
-    ${label ? `<div class="bar-label"><span>0</span><span></span><span>1 whole</span></div>` : ""}</div>`;
-}
-
-function pizzaSVG(shaded, d, { interactive = false } = {}) {
-  // shaded: Set of slice indexes, or a count (first n slices)
-  const isOn = (i) => (shaded instanceof Set ? shaded.has(i) : i < shaded);
-  const cx = 100, cy = 100, r = 86;
-  let slices = "";
-  for (let i = 0; i < d; i++) {
-    const a0 = (i / d) * Math.PI * 2 - Math.PI / 2, a1 = ((i + 1) / d) * Math.PI * 2 - Math.PI / 2;
-    const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
-    const x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
-    const large = a1 - a0 > Math.PI ? 1 : 0;
-    const on = isOn(i);
-    const mid = (a0 + a1) / 2;
-    const px = cx + r * 0.58 * Math.cos(mid), py = cy + r * 0.58 * Math.sin(mid);
-    slices += `<path class="slice" data-slice="${i}" d="M${cx} ${cy} L${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z"
-      fill="${on ? "#ff6b6b" : "#ffd93d"}" stroke="#fffdf7" stroke-width="4" stroke-linejoin="round"
-      ${interactive ? `tabindex="0" role="button" aria-label="Slice ${i + 1} of ${d}${on ? ", shaded" : ""}. Press Enter to shade or unshade."` : ""}/>`;
-    if (on) slices += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="10" fill="#c93b3b" stroke="#a82e2e" stroke-width="2" pointer-events="none"/>`;
-  }
-  const count = shaded instanceof Set ? shaded.size : shaded;
-  return `<svg class="pizza" viewBox="0 0 200 200" role="img" aria-label="Pizza model">
-    <circle cx="100" cy="100" r="96" fill="#f2b25c"/><circle cx="100" cy="100" r="96" fill="none" stroke="#d98e35" stroke-width="3"/>
-    ${slices}<circle cx="100" cy="100" r="7" fill="#fffdf7"/></svg>`;
-}
-
-function numberLineHTML(n, d, { interactive = false } = {}) {
-  const ticks = Array.from({ length: d + 1 }, (_, i) => {
-    const label = i === 0 ? "0" : i === d ? "1" : fracHTML(i, d);
-    return interactive
-      ? `<button type="button" class="tick" data-tick="${i}" style="left:${(i / d) * 100}%" aria-label="Jump to ${i} of ${d}"><span class="tick-label">${label}</span></button>`
-      : `<span class="tick" style="left:${(i / d) * 100}%"><span class="tick-label">${label}</span></span>`;
-  }).join("");
-  return `<div class="nline"><div class="fill" style="width:${(n / d) * 100}%"></div>
-    <div class="hopper" style="left:${(n / d) * 100}%">🐰</div>${ticks}</div>`;
-}
-
-function visualHTML(v) {
-  if (!v) return "";
-  if (v.kind === "pizza") return `<div class="stage"><div class="pizza-wrap">${pizzaSVG(v.n, v.d)}</div></div>`;
-  if (v.kind === "bar") return `<div class="q-visual">${barHTML(v.n, v.d)}</div>`;
-  if (v.kind === "numberLine") return `<div class="q-visual" style="padding-bottom:34px">${numberLineHTML(v.n, v.d)}</div>`;
-  if (v.kind === "array") return `<div class="array-grid" role="img" aria-label="Array model"
-    style="grid-template-columns:repeat(${v.cols}, 26px)">
-    ${Array.from({ length: v.rows * v.cols }, () => `<span></span>`).join("")}</div>`;
-  if (v.kind === "rectangle") return `<div class="rect-visual" role="img"
-    aria-label="Rectangle ${v.w} by ${v.h}">
-    <span class="rect-w">${v.w}</span><div class="rect-box" style="width:${Math.min(320, v.w * 26)}px;height:${typeof v.h === "number" ? Math.min(200, v.h * 26) : 120}px"></div>
-    <span class="rect-h">${v.h}</span></div>`;
-  if (v.kind === "dataChart" || v.kind === "scaledChart") {
-    const scale = v.scale || (Math.max(...v.values) > 10 ? 5 : 2);
-    const top = Math.ceil(Math.max(...v.values) / scale) * scale;
-    const grid = Array.from({ length: top / scale + 1 }, (_, i) => i * scale).reverse();
-    return `<div class="scaled-chart" role="img" aria-label="Bar graph">
-      <div class="chart-axis">${grid.map((g) => `<span>${g}</span>`).join("")}</div>
-      <div class="chart-bars">${v.labels.map((l, i) => `<div class="data-col">
-        <div class="data-bar" style="height:${Math.round((v.values[i] / top) * 130)}px"></div>
-        <span class="data-label">${l}</span></div>`).join("")}</div></div>`;
-  }
-  if (v.kind === "pointPair" || v.kind === "wholePointPair") {
-    const line = (value, label, min, max, ticks) => `
-      <div class="pair-line-row"><span class="pair-label">${label}</span>
-        <div class="pair-line">
-          ${Array.from({ length: ticks + 1 }, (_, i) =>
-            `<span class="pair-tick" style="left:${(i / ticks) * 100}%"></span>`).join("")}
-          <span class="pair-point" style="left:${((value - min) / (max - min)) * 100}%">●<small>${label}</small></span>
-          <span class="pair-end left">${min}</span><span class="pair-end right">${max}</span>
-        </div></div>`;
-    if (v.kind === "pointPair") {
-      return `<div class="q-visual pair-lines" role="img" aria-label="Two number lines with points ${v.labels.join(" and ")}">
-        ${line(v.a[0] / v.a[1], v.labels[0], 0, 2, v.a[1] * 2)}
-        ${line(v.b[0] / v.b[1], v.labels[1], 0, 2, v.b[1] * 2)}</div>`;
-    }
-    return `<div class="q-visual pair-lines" role="img" aria-label="Two number lines from ${v.min} to ${v.max}">
-      ${line(v.a, v.labels[0], v.min, v.max, 10)}
-      ${line(v.b, v.labels[1], v.min, v.max, 10)}</div>`;
-  }
-  if (v.kind === "pointChoices") {
-    const max = v.max || 1;
-    const line = (fr, label) => `
-      <div class="pair-line-row"><span class="pair-label">${label}</span>
-        <div class="pair-line">
-          ${Array.from({ length: fr[1] * max + 1 }, (_, i) =>
-            `<span class="pair-tick" style="left:${(i / (fr[1] * max)) * 100}%"></span>`).join("")}
-          <span class="pair-point" style="left:${(fr[0] / (fr[1] * max)) * 100}%">●<small>${label}</small></span>
-          <span class="pair-end left">0</span><span class="pair-end right">${max}</span>
-        </div></div>`;
-    return `<div class="q-visual pair-lines" role="img" aria-label="Number lines with points">
-      ${v.base ? line(v.base, "★") : ""}
-      ${v.points.map((p, i) => line(p, v.labels[i])).join("")}</div>`;
-  }
-  if (v.kind === "dataTable") return `<table class="data-table" aria-label="Data table">
-    <thead><tr>${v.labels.map((l) => `<th>${l}</th>`).join("")}</tr></thead>
-    <tbody><tr>${v.values.map((x) => `<td>${x}</td>`).join("")}</tr></tbody></table>`;
-  if (v.kind === "shape") {
-    const shapes = {
-      trapezoid: "35,20 85,20 115,85 5,85",
-      parallelogram: "35,20 110,20 85,85 10,85",
-      rectangle: "15,25 105,25 105,80 15,80",
-      square: "30,15 90,15 90,75 30,75",
-      rhombus: "60,8 105,50 60,92 15,50",
-      triangle: "60,12 110,88 10,88",
-      isoscelesTriangle: "60,12 105,88 15,88",
-      scaleneTriangle: "25,15 112,88 8,78",
-    };
-    return `<svg class="shape-visual" viewBox="0 0 120 100" role="img" aria-label="Geometric figure">
-      <polygon points="${shapes[v.shape] || shapes.rectangle}"/></svg>`;
-  }
-  if (v.kind === "measuringCup") {
-    const pct = (v.n / v.d) * 100;
-    return `<div class="cup-wrap" role="img" aria-label="Measuring cup">
-      <div class="cup"><div class="cup-water" style="height:${pct}%"></div>
-      ${Array.from({ length: 5 }, (_, i) =>
-        `<span class="cup-tick" style="bottom:${i * 25}%"><small>${i === 0 ? "0" : i === 2 ? "1/2" : i === 4 ? "1 cup" : ""}</small></span>`).join("")}
-      </div></div>`;
-  }
-  if (v.kind === "lShape") {
-    const scale = 22, W = v.w * scale, H = v.h * scale, cw = v.cutW * scale, ch = v.cutH * scale;
-    const ox = 34, oy = 30; // margins so labels sit beside the side they measure
-    return `<div class="q-visual"><svg class="lshape-visual" viewBox="0 0 ${W + ox + 34} ${H + oy + 16}" role="img"
-      aria-label="L-shaped figure">
-      <polygon points="${ox},${oy} ${W + ox},${oy} ${W + ox},${H - ch + oy} ${W - cw + ox},${H - ch + oy} ${W - cw + ox},${H + oy} ${ox},${H + oy}"/>
-      <text x="${W / 2 + ox}" y="${oy - 10}" text-anchor="middle">${v.w}</text>
-      <text x="${ox - 10}" y="${H / 2 + oy + 5}" text-anchor="end">${v.h}</text>
-      ${v.labels ? `<text x="${W - cw / 2 + ox}" y="${H - ch + oy - 8}" text-anchor="middle">${v.cutW}</text>
-      <text x="${W - cw + ox + 10}" y="${H - ch / 2 + oy + 5}">${v.cutH}</text>` : ""}</svg></div>`;
-  }
-  if (v.kind === "barModel") return `<span class="bar-model" role="img" aria-label="Fraction bar model">${Array.from({ length: v.d }, (_, i) => `<span class="${i < v.n ? "on" : ""}"></span>`).join("")}</span>`;
-  if (v.kind === "lineFigure") {
-    const fig = {
-      "parallel lines": `<line x1="30" y1="45" x2="270" y2="45"/><line x1="30" y1="105" x2="270" y2="105"/><path d="M140 38 l12 7 l-12 7" fill="none"/><path d="M140 98 l12 7 l-12 7" fill="none"/>`,
-      "perpendicular lines": `<line x1="150" y1="15" x2="150" y2="135"/><line x1="40" y1="100" x2="260" y2="100"/><path d="M150 82 h18 v18" fill="none"/>`,
-      "intersecting lines": `<line x1="40" y1="130" x2="260" y2="20"/><line x1="40" y1="30" x2="260" y2="120"/>`,
-      "a line segment": `<line x1="60" y1="75" x2="240" y2="75"/><circle cx="60" cy="75" r="7" class="dot"/><circle cx="240" cy="75" r="7" class="dot"/>`,
-      "a ray": `<line x1="60" y1="75" x2="255" y2="75"/><circle cx="60" cy="75" r="7" class="dot"/><path d="M240 62 l22 13 l-22 13" fill="none"/>`,
-      "a line": `<line x1="45" y1="75" x2="255" y2="75"/><path d="M62 62 l-22 13 l22 13" fill="none"/><path d="M238 62 l22 13 l-22 13" fill="none"/>`,
-    }[v.figure];
-    return `<svg class="line-figure" viewBox="0 0 300 150" role="img" aria-label="Geometric figure">${fig}</svg>`;
-  }
-  if (v.kind === "pictograph") return `<div class="pictograph" role="img" aria-label="Pictograph, each star represents ${v.scale} students">
-    ${v.labels.map((label, i) => `<div class="picto-row"><span class="picto-label">${label}</span><span class="picto-icons">${"★".repeat(v.icons[i])}</span></div>`).join("")}
-    <div class="picto-key">Key: ★ = ${v.scale} students</div></div>`;
-  if (v.kind === "ruler") {
-    const total = v.whole + 1, unit = 260 / total, end = (v.whole + v.n / v.d) * unit;
-    let ticks = "";
-    for (let i = 0; i <= total * 4; i++) {
-      const x = 20 + i * unit / 4, tall = i % 4 === 0, mid = i % 2 === 0;
-      ticks += `<line x1="${x}" y1="70" x2="${x}" y2="${tall ? 42 : mid ? 52 : 60}"/>`;
-      if (tall) ticks += `<text x="${x}" y="92" text-anchor="middle">${i / 4}</text>`;
-    }
-    return `<svg class="ruler-visual" viewBox="0 0 330 105" role="img" aria-label="Ruler measuring a ribbon">
-      <rect x="20" y="18" width="${end}" height="16" class="ribbon"/>
-      <rect x="20" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
-      <text x="${24 + total * unit}" y="62">in.</text></svg>`;
-  }
-  if (v.kind === "clock") {
-    const minA = v.minute * 6 - 90, hourA = ((v.hour % 12) + v.minute / 60) * 30 - 90;
-    const hand = (a, len) => [75 + len * Math.cos(a * Math.PI / 180), 75 + len * Math.sin(a * Math.PI / 180)];
-    const [hx, hy] = hand(hourA, 34), [mx, my] = hand(minA, 50);
-    let nums = "";
-    for (let i = 1; i <= 12; i++) {
-      const a = i * 30 - 90;
-      nums += `<text x="${75 + 58 * Math.cos(a * Math.PI / 180)}" y="${79 + 58 * Math.sin(a * Math.PI / 180)}" text-anchor="middle">${i}</text>`;
-    }
-    return `<svg class="clock-visual" viewBox="0 0 150 150" role="img" aria-label="Analog clock">
-      <circle cx="75" cy="75" r="70"/>${nums}
-      <line x1="75" y1="75" x2="${hx}" y2="${hy}" class="hour-hand"/>
-      <line x1="75" y1="75" x2="${mx}" y2="${my}" class="minute-hand"/>
-      <circle cx="75" cy="75" r="4" class="dot"/></svg>`;
-  }
-  if (v.kind === "counters") return `<div class="counters" role="img" aria-label="${v.total} stars">
-    ${Array.from({ length: v.total }, (_, i) => `<span class="${i < v.highlighted ? "on" : ""}">⭐</span>`).join("")}</div>`;
-  if (v.kind === "twoBars") {
-    const side = (fr, teal) => {
-      if (!fr) return "";
-      const wholes = Math.max(1, Math.ceil(fr[0] / fr[1]));
-      const bars = Array.from({ length: wholes }, (_, w) =>
-        barHTML(Math.max(0, Math.min(fr[1], fr[0] - w * fr[1])), fr[1], { teal, label: false })).join("");
-      return `<div class="compare-side">${v.hideLabels ? "" : fracHTML(fr[0], fr[1])}${bars}</div>`;
-    };
-    return `<div class="compare-grid" style="grid-template-columns:${v.b ? "1fr auto 1fr" : "1fr"}">
-      ${side(v.a, false)}${v.b ? `<div class="vs">vs</div>${side(v.b, true)}` : ""}</div>`;
-  }
-  if (v.kind === "unequalBar") {
-    const total = v.parts.reduce((x, y) => x + y, 0);
-    return `<div class="bar static" role="img" aria-label="Fraction bar model">${v.parts.map((p, i) =>
-      `<div class="cell${i < v.shaded ? " on" : ""}" style="flex:${p}"></div>`).join("")}</div>`;
-  }
-  if (v.kind === "baseTen") {
-    const group = (count, cls, label) => `<div class="base-ten-group"><div class="base-ten-blocks">
-      ${Array.from({ length: Math.min(count, 20) }, () => `<span class="${cls}"></span>`).join("")}
-      </div><small>${label}</small></div>`;
-    return `<div class="base-ten" role="img" aria-label="Base ten model">
-      ${group(v.t, "bt-thousand", "thousands")}${group(v.h, "bt-hundred", "hundreds")}
-      ${group(v.te, "bt-ten", "tens")}${group(v.o, "bt-one", "ones")}</div>`;
-  }
-  if (v.kind === "wholeLine") {
-    const ticks = Math.round((v.max - v.min) / v.scale);
-    return `<div class="q-visual pair-lines" role="img" aria-label="Number line">
-      <div class="pair-line-row"><span class="pair-label">P</span><div class="pair-line">
-      ${Array.from({ length: ticks + 1 }, (_, i) =>
-        `<span class="pair-tick" style="left:${(i / ticks) * 100}%"></span>`).join("")}
-      <span class="pair-point" style="left:${((v.value - v.min) / (v.max - v.min)) * 100}%">●<small>P</small></span>
-      <span class="pair-end left">${commas(v.min)}</span>
-      <span class="pair-end right">${commas(v.max)}</span></div></div></div>`;
-  }
-  if (v.kind === "thermometer") {
-    const pct = Math.max(0, Math.min(100, v.temp));
-    return `<div class="thermo-wrap" role="img" aria-label="Thermometer">
-      <div class="thermo"><div class="thermo-fill" style="height:${pct}%"></div>
-      ${[0, 20, 40, 60, 80, 100].map((t) =>
-        `<span class="thermo-tick" style="bottom:${t}%"><small>${t}°F</small></span>`).join("")}
-      </div></div>`;
-  }
-  if (v.kind === "beaker") {
-    const pct = (v.level / v.max) * 100;
-    return `<div class="cup-wrap" role="img" aria-label="Beaker">
-      <div class="cup beaker"><div class="cup-water" style="height:${pct}%"></div>
-      ${[0, 100, 200, 300, 400, 500].map((t) =>
-        `<span class="cup-tick" style="bottom:${(t / v.max) * 100}%"><small>${t} mL</small></span>`).join("")}
-      </div></div>`;
-  }
-  if (v.kind === "cmRuler") {
-    const total = v.len + 2, unit = 500 / total;
-    const labelEvery = total > 12 ? 2 : 1;
-    let ticks = "";
-    for (let i = 0; i <= total; i++) {
-      const x = 24 + i * unit;
-      ticks += `<line x1="${x}" y1="70" x2="${x}" y2="${i % labelEvery === 0 ? 44 : 56}"/>`;
-      if (i % labelEvery === 0) {
-        ticks += `<text x="${x}" y="94" text-anchor="middle">${i}</text>`;
-      }
-    }
-    return `<svg class="ruler-visual" viewBox="0 0 580 108" role="img" aria-label="Centimeter ruler">
-      <rect x="24" y="16" width="${v.len * unit}" height="16" class="ribbon"/>
-      <rect x="24" y="42" width="${total * unit}" height="30" class="ruler-body"/>${ticks}
-      <text x="${24 + total * unit + 8}" y="62">cm</text></svg>`;
-  }
-  if (v.kind === "linePlot") {
-    const maxC = Math.max(3, ...v.counts);
-    return `<div class="line-plot" role="img" aria-label="Line plot">
-      ${v.values.map((val, i) => `<div class="lp-col">
-        <div class="lp-xs" style="min-height:${maxC * 18}px">${"✕".repeat(v.counts[i]).split("").map((x) => `<span>${x}</span>`).join("")}</div>
-        <div class="lp-axis"></div><span>${val}</span></div>`).join("")}
-      <div class="lp-unit">${v.unit || ""}</div></div>`;
-  }
-  if (v.kind === "circleGraph") {
-    const total = v.values.reduce((x, y) => x + y, 0);
-    const colors = ["#ff6b6b", "#4ecdc4", "#ffd93d", "#a78bfa"];
-    let acc = 0;
-    const slices = v.values.map((val, i) => {
-      const a0 = (acc / total) * Math.PI * 2 - Math.PI / 2; acc += val;
-      const a1 = (acc / total) * Math.PI * 2 - Math.PI / 2;
-      const x0 = 80 + 70 * Math.cos(a0), y0 = 80 + 70 * Math.sin(a0);
-      const x1 = 80 + 70 * Math.cos(a1), y1 = 80 + 70 * Math.sin(a1);
-      const large = a1 - a0 > Math.PI ? 1 : 0;
-      return `<path d="M80 80 L${x0.toFixed(1)} ${y0.toFixed(1)} A70 70 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${colors[i]}" stroke="#fff" stroke-width="2"/>`;
-    }).join("");
-    return `<div class="circle-graph" role="img" aria-label="Circle graph">
-      <svg viewBox="0 0 160 160" class="circle-svg">${slices}</svg>
-      <ul class="circle-legend">${v.labels.map((l, i) =>
-        `<li><span class="legend-dot" style="background:${colors[i]}"></span>${l}: ${v.values[i]} students</li>`).join("")}</ul></div>`;
-  }
-  return "";
-}
 
 const choiceLabel = (c) => (Array.isArray(c) ? fracHTML(c[0], c[1]) : c);
 
@@ -4619,7 +4642,7 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
           const top = info.level === 5 ? 260 : LEVEL_INFO[info.level - 1].min;
           const height = ((top - info.min) / 120) * 100;
           return `<div class="level-band level-${info.level}${info.level === level ? " current" : ""}"
-            style="flex:${height} 0 auto">
+            style="flex:1 0 auto">
             <span class="level-range">${info.level === level ? '<span class="level-marker-inline">▶</span>' : ""}${info.min}</span>
             <span class="level-text"><strong>Level ${info.level} ${info.name}:</strong> ${info.text}</span>
           </div>`;
