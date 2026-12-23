@@ -250,7 +250,7 @@ test("hard tiers (4-5) generate valid items for every blueprint slot", () => {
         for (const tier of [4, 5]) {
           const q = makeFastQuestion(makeRng(seed * 31 + tier), slot, tier);
           assert.equal(q.difficulty, tier);
-          assert.ok(q.difficultyScore >= 200, `${slot.type} hard difficulty score`);
+          assert.ok(q.difficultyScore >= 190, `${slot.type} hard difficulty score`);
           const correct = correctAnswer(q);
           assert.ok(isAnswered(q, correct), `${slot.type} tier ${tier} answered`);
           assert.ok(isCorrectAnswer(q, correct), `${slot.type} tier ${tier} key`);
@@ -265,11 +265,11 @@ test("hard tiers (4-5) generate valid items for every blueprint slot", () => {
 });
 
 test("adaptive engine steers difficulty toward ability", () => {
-  assert.equal(difficultyForTheta(170), 1);
-  assert.equal(difficultyForTheta(183), 2);
-  assert.equal(difficultyForTheta(195), 3);
-  assert.equal(difficultyForTheta(206), 4);
-  assert.equal(difficultyForTheta(220), 5);
+  assert.equal(difficultyForTheta(160), 1);
+  assert.equal(difficultyForTheta(175), 2);
+  assert.equal(difficultyForTheta(185), 3);
+  assert.equal(difficultyForTheta(198), 4);
+  assert.equal(difficultyForTheta(215), 5);
   const item = { difficultyScore: 204 };
   assert.ok(updateAbility(203, item, true, 0) > 203, "correct raises estimate");
   assert.ok(updateAbility(203, item, false, 0) < 203, "incorrect lowers estimate");

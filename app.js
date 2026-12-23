@@ -271,7 +271,7 @@ function makeQuestion(rng, type) {
    ===================================================================== */
 const FAST_DENOMS = [2, 3, 4, 5, 6, 8, 10, 12];
 const NAMES = ["Maya", "Liam", "Sofia", "Noah", "Ava", "Lucas", "Mia", "Ethan", "Isabella", "James", "Harper", "Ben"];
-const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
 const DENOM_WORDS = { 2: ["half", "halves"], 3: ["third", "thirds"], 4: ["fourth", "fourths"],
   5: ["fifth", "fifths"], 6: ["sixth", "sixths"], 8: ["eighth", "eighths"],
   10: ["tenth", "tenths"], 12: ["twelfth", "twelfths"] };
@@ -339,15 +339,15 @@ const fastQ = (o) => Object.assign(
    so an on-level (206) student answers roughly two-thirds correct,
    like Emma's real 24/35; a 30/36 run on tier-4/5 items now estimates
    in the mid Level 4 range instead of 248. */
-const DIFFICULTY_SCORES = { 1: 168, 2: 180, 3: 192, 4: 204, 5: 216 };
+const DIFFICULTY_SCORES = { 1: 160, 2: 172, 3: 184, 4: 196, 5: 208 };
 function difficultyForTheta(theta) {
   // Tiers span the scale a Grade 3 student can plausibly reach, so the
   // engine keeps moving at Emma's level (~206 -> tier 4, streaks -> 5,
   // misses -> 3) instead of saturating at the top tier.
-  if (theta < 174) return 1;
-  if (theta < 186) return 2;
-  if (theta < 198) return 3;
-  if (theta < 212) return 4;
+  if (theta < 166) return 1;
+  if (theta < 178) return 2;
+  if (theta < 190) return 3;
+  if (theta < 204) return 4;
   return 5;
 }
 function updateAbility(theta, item, correct, index = 0) {
@@ -1893,14 +1893,14 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `${h} hundreds is ${commas(h * 100)}, so the total is ${commas(t * 1000)} + ${commas(h * 100)} + ${te * 10} + ${o} = ${commas(n)}.` });
     }
     case "numberLineWhole": {
-      const scale = pick(rng, [50, 100, 1000]);
+      const scale = pick(rng, hardest ? [25, 250, 500] : [50, 100, 1000]);
       const base = randInt(rng, 1, 6) * scale * 2;
       const steps = randInt(rng, 2, 8);
       const value = base + steps * scale;
       return entry({ category: ADD, benchmark: "MA.3.NSO.1.3",
         skill: "Plot, order and compare whole numbers",
         visual: { kind: "wholeLine", min: base, max: base + 10 * scale, scale, value },
-        prompt: `Point P is shown on the number line. Each tick mark is ${scale}. Enter the value of point P.`,
+        prompt: hardest ? `Point P is shown on the number line. Enter the value of point P.` : `Point P is shown on the number line. Each tick mark is ${scale}. Enter the value of point P.`,
         entry: { kind: "number", answer: value }, meta: { value, scale },
         why: `Count ${steps} intervals of ${scale} from ${commas(base)}: ${commas(base)} + ${steps} × ${scale} = ${commas(value)}.` });
     }
@@ -1980,26 +1980,39 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
     }
     case "patternRule": {
       const kind = pick(rng, ["add", "subtract", "multiply", "divide"]);
-      const conf = { add: { seq: [7, 13, 19, 25], rule: "Add 6 each time" },
-        subtract: { seq: [90, 78, 66, 54], rule: "Subtract 12 each time" },
-        multiply: { seq: [3, 6, 12, 24], rule: "Multiply by 2 each time" },
-        divide: { seq: [96, 48, 24, 12], rule: "Divide by 2 each time" } }[kind];
-      const rules = ["Add 6 each time", "Subtract 12 each time", "Multiply by 2 each time", "Divide by 2 each time"];
+      let seq, rule;
+      if (kind === "add") {
+        const a = randInt(rng, 3, 40), step = randInt(rng, hardest ? 7 : 3, 15);
+        seq = [0, 1, 2, 3].map((i) => a + i * step); rule = `Add ${step} each time`;
+      } else if (kind === "subtract") {
+        const step = randInt(rng, hardest ? 9 : 4, 18), a = step * 4 + randInt(rng, 5, 60);
+        seq = [0, 1, 2, 3].map((i) => a - i * step); rule = `Subtract ${step} each time`;
+      } else if (kind === "multiply") {
+        const a = randInt(rng, 2, 6), f = pick(rng, hardest ? [3] : [2, 3]);
+        seq = [0, 1, 2, 3].map((i) => a * f ** i); rule = `Multiply by ${f} each time`;
+      } else {
+        const f = pick(rng, hardest ? [3] : [2, 3]), a = randInt(rng, 2, 6) * f ** 3;
+        seq = [0, 1, 2, 3].map((i) => a / f ** i); rule = `Divide by ${f} each time`;
+      }
+      const others = ["Add 6 each time", "Subtract 12 each time",
+        "Multiply by 2 each time", "Divide by 2 each time",
+        `Add ${seq[1] - seq[0] + 2} each time`, `Subtract ${seq[0] - seq[1] + 2} each time`]
+        .filter((r) => r !== rule);
       return mc({ category: ADD, benchmark: "MA.3.AR.3.3", skill: "Number patterns",
-        prompt: `The first four numbers in a pattern are ${conf.seq.join(", ")}. Which rule describes the pattern?`,
-        correct: conf.rule, distractors: rules.filter((r) => r !== conf.rule),
-        why: `From ${conf.seq[0]} to ${conf.seq[1]} to ${conf.seq[2]}: ${conf.rule.toLowerCase()}.` });
+        prompt: `The first four numbers in a pattern are ${seq.join(", ")}. Which rule describes the pattern?`,
+        correct: rule, distractors: shuffle(rng, others).slice(0, 3),
+        meta: { seq }, why: `From ${seq[0]} to ${seq[1]} to ${seq[2]}: ${rule.toLowerCase()}.` });
     }
     case "hotTextGreater": {
-      const base = randInt(rng, 3000, 8000);
+      const base = randInt(rng, 3000, 8000); const near = hardest ? [5, 60] : [15, 400];
       return multi({ format: "hotText", category: ADD, benchmark: "MA.3.NSO.1.3",
         skill: "Compare whole numbers",
         prompt: `Click all the numbers that are greater than ${commas(base)}.`,
         options: [
-          { text: commas(base + randInt(rng, 15, 400)), true: true },
+          { text: commas(base + randInt(rng, near[0], near[1])), true: true },
           { text: commas(base + randInt(rng, 500, 1500)), true: true },
           { text: commas(base), true: false },
-          { text: commas(base - randInt(rng, 15, 400)), true: false },
+          { text: commas(base - randInt(rng, near[0], near[1])), true: false },
           { text: commas(base - randInt(rng, 500, 1500)), true: false },
         ],
         why: `Compare place by place from the thousands: only numbers greater than ${commas(base)} count, and ${commas(base)} itself is not greater.` });
@@ -2021,7 +2034,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `Since ${b} × ${q} = ${b * q}, ${b * q} ÷ ${b} = ${q}.` });
     }
     case "equalGroups": {
-      const g = randInt(rng, 3, 9), per = randInt(rng, 3, 9);
+      const g = randInt(rng, hardest ? 6 : 3, 12), per = randInt(rng, hardest ? 6 : 3, 12);
       const correct = `${g} × ${per} = ${g * per}`;
       return mc({ category: MUL, benchmark: "MA.3.NSO.2.2",
         skill: "Equal groups and arrays",
@@ -2032,7 +2045,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `${g} groups of ${per} is ${g} × ${per} = ${g * per}.` });
     }
     case "arrayMissingRow": {
-      const r = randInt(rng, 3, 9), c = randInt(rng, 4, 11);
+      const r = randInt(rng, hardest ? 6 : 3, 12), c = randInt(rng, hardest ? 7 : 4, 12);
       return entry({ category: MUL, benchmark: "MA.3.NSO.2.2",
         skill: "Equal groups and arrays",
         visual: { kind: "array", rows: r, cols: c },
@@ -2041,7 +2054,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `${r * c} ÷ ${c} = ${r} rows, because ${r} × ${c} = ${r * c}.` });
     }
     case "areaCountSquares": {
-      const r = randInt(rng, 3, 8), c = randInt(rng, 4, 10);
+      const r = randInt(rng, hardest ? 7 : 3, 12), c = randInt(rng, hardest ? 8 : 4, 12);
       return entry({ category: MUL, benchmark: "MA.3.GR.2.1",
         skill: "Area by counting unit squares",
         visual: { kind: "array", rows: r, cols: c },
@@ -2099,7 +2112,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `Check both sides of each equation. The equal sign means both sides have the same value.` });
     }
     case "unknownLetter": {
-      const b = randInt(rng, 3, 12), u = randInt(rng, 3, 12);
+      const b = randInt(rng, hardest ? 6 : 3, 12), u = randInt(rng, hardest ? 6 : 3, 12);
       const form = pick(rng, ["mult", "div1", "div2"]);
       const eq = form === "mult" ? `u × ${b} = ${u * b}`
         : form === "div1" ? `${u * b} ÷ u = ${b}` : `${u * b} ÷ ${b} = u`;
@@ -2125,7 +2138,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `${a} × ${mult} is ${a} × ${mult / (mult >= 100 ? 100 : 10)} ${mult >= 100 ? "hundreds" : "tens"} = ${commas(a * mult)}.` });
     }
     case "factFamilyMatch": {
-      const a = randInt(rng, 3, 9), b = randInt(rng, 3, 9);
+      const a = randInt(rng, hardest ? 6 : 3, 12), b = randInt(rng, hardest ? 6 : 3, 12);
       const rows = [
         { label: `${a} × ${b}`, answer: String(a * b) },
         { label: `${a * b} ÷ ${a}`, answer: String(b) },
@@ -2140,7 +2153,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `Multiplication and division undo each other: ${a} × ${b} = ${a * b}, so ${a * b} ÷ ${a} = ${b} and ${a * b} ÷ ${b} = ${a}.` });
     }
     case "unitNumberLine": {
-      const d = pick(rng, [3, 4, 5, 6, 8, 10, 12]);
+      const d = pick(rng, hardest ? [6, 8, 10, 12] : [3, 4, 5, 6, 8, 10, 12]);
       const { choices, answerIndex } = fractionChoices(rng, [1, d],
         [[2, d], [1, d === 12 ? 10 : d + 1], [d - 1, d], [1, 2]]);
       return FQ({ type, category: "Fractional Reasoning", benchmark: "MA.3.FR.1.1",
@@ -2151,7 +2164,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `The whole from 0 to 1 is split into ${d} equal parts. Point P is one part from 0, so it is 1/${d}.` });
     }
     case "unitUnequalParts": {
-      const d = pick(rng, [3, 4, 6]);
+      const d = pick(rng, hardest ? [6, 8, 10, 12] : [3, 4, 6]);
       const options = shuffle(rng, [
         { visual: { kind: "unequalBar", parts: Array.from({ length: d }, () => 1), shaded: 1 }, true: true },
         { visual: { kind: "unequalBar", parts: [2, ...Array.from({ length: d - 1 }, () => 1)], shaded: 1 }, true: false },
@@ -2178,7 +2191,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `Fewer equal parts means each part is larger, so 1/${bigger} is larger than 1/${Math.max(d1, d2)}.` });
     }
     case "mixedToImproper": {
-      const d = pick(rng, FAST_DENOMS), whole = randInt(rng, 1, 3), n = randInt(rng, 1, d - 1);
+      const d = pick(rng, hardest ? [5, 6, 8, 10, 12] : FAST_DENOMS), whole = randInt(rng, hardest ? 2 : 1, 4), n = randInt(rng, 1, d - 1);
       return entry({ category: "Fractional Reasoning", benchmark: "MA.3.FR.1.2",
         skill: "Fractions greater than one",
         prompt: `Enter ${whole} ${F(n, d)} as a fraction greater than one (an improper fraction).`,
@@ -2186,7 +2199,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `${whole} wholes is ${whole * d} parts of size 1/${d}. With ${n} more parts: ${F(whole * d + n, d)}.` });
     }
     case "improperWordForm": {
-      const d = pick(rng, FAST_DENOMS), n = randInt(rng, d + 1, 11);
+      const d = pick(rng, hardest ? [5, 6, 8, 10, 12] : FAST_DENOMS), n = randInt(rng, d + 1, hardest ? 19 : 11);
       const correct = `${NUM_WORDS[n]}-${DENOM_WORDS[d][1]}`;
       return mc({ category: "Fractional Reasoning", benchmark: "MA.3.FR.1.3",
         skill: "Fraction word form",
@@ -2196,7 +2209,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         meta: { n, d }, why: `${F(n, d)} is read as “${correct}” — ${n} parts of size 1/${d}.` });
     }
     case "pointValueFraction": {
-      const d = pick(rng, [4, 5, 6, 8, 10, 12]);
+      const d = pick(rng, hardest ? [6, 8, 10, 12] : [4, 5, 6, 8, 10, 12]);
       const n = randInt(rng, 1, 2 * d - 1);
       const { choices, answerIndex } = fractionChoices(rng, [n, d],
         [[n + 1, d], [n, d === 12 ? 10 : d + 1], [d, n], [Math.max(1, n - 1), d]]);
@@ -2286,7 +2299,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         entry: { kind: "number", answer: f.answer }, why: f.why });
     }
     case "measurementCompare": {
-      const a = randInt(rng, 120, 480), b = a + randInt(rng, 15, 140);
+      const a = randInt(rng, 120, 480), b = a + randInt(rng, hardest ? 6 : 15, hardest ? 45 : 140);
       return entry({ category: GEO, benchmark: "MA.3.M.1.2",
         skill: "Measurement word problems",
         prompt: `One ribbon is ${b} centimeters long. Another ribbon is ${a} centimeters long. How many centimeters longer is the first ribbon? Enter the number.`,
@@ -2365,7 +2378,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
     case "scaledBarRead": {
       const labels = ["Mon", "Tue", "Wed", "Thu"];
       const scale = pick(rng, [2, 5]);
-      const units = labels.map(() => randInt(rng, 2, 8));
+      const units = labels.map(() => randInt(rng, 2, hardest ? 11 : 8));
       const values = units.map((u) => u * scale);
       const i = randInt(rng, 0, 3);
       return entry({ category: GEO, benchmark: "MA.3.DP.1.2", skill: "Reading graphs",
@@ -2406,7 +2419,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `The known counts add to ${total - values[missing]}. ${total} − ${total - values[missing]} = ${values[missing]} ${labels[missing]} marbles.` });
     }
     case "compositePerimeter": {
-      const w = randInt(rng, 7, 11), h = randInt(rng, 5, 8);
+      const w = randInt(rng, hardest ? 9 : 7, 12), h = randInt(rng, hardest ? 7 : 5, 10);
       const cutW = randInt(rng, 2, 4), cutH = randInt(rng, 2, 3);
       const correct = 2 * (w + h);
       return entry({ category: GEO, benchmark: "MA.3.GR.2.4",
@@ -2477,7 +2490,7 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
     case "dataTwoStep": {
       const labels = ["Cats", "Dogs", "Fish", "Birds"];
       const scale = pick(rng, [2, 5]);
-      const units = labels.map(() => randInt(rng, 2, 7));
+      const units = labels.map(() => randInt(rng, 2, hardest ? 10 : 7));
       const values = units.map((u) => u * scale);
       const correct = values[0] + values[1] - values[2];
       return entry({ category: GEO, benchmark: "MA.3.DP.1.2", skill: "Reading graphs",
@@ -2487,8 +2500,8 @@ function makeBankQuestion(rng, type, difficulty, FQ, name) {
         why: `Cats ${values[0]} + dogs ${values[1]} = ${values[0] + values[1]}. Subtract fish: ${values[0] + values[1]} − ${values[2]} = ${correct}.` });
     }
     case "areaSquaresSelect": {
-      let r = randInt(rng, 3, 7), c = randInt(rng, 4, 9);
-      while (r === c || (r + 2) * (c - 1) === r * c) { r = randInt(rng, 3, 7); c = randInt(rng, 4, 9); }
+      let r = randInt(rng, hardest ? 5 : 3, 9), c = randInt(rng, hardest ? 6 : 4, 11);
+      while (r === c || (r + 2) * (c - 1) === r * c) { r = randInt(rng, hardest ? 5 : 3, 9); c = randInt(rng, hardest ? 6 : 4, 11); }
       const options = shuffle(rng, [
         { rows: r, cols: c, true: true }, { rows: c, cols: r, true: true },
         { rows: r + 1, cols: c, true: false }, { rows: r, cols: c + 1, true: false },
@@ -3024,19 +3037,26 @@ function visualHTML(v) {
       <span class="pair-end right">${commas(v.max)}</span></div></div></div>`;
   }
   if (v.kind === "thermometer") {
-    const pct = Math.max(0, Math.min(100, v.temp));
-    return `<div class="thermo-wrap" role="img" aria-label="Thermometer">
-      <div class="thermo"><div class="thermo-fill" style="height:${pct}%"></div>
-      ${[0, 20, 40, 60, 80, 100].map((t) =>
-        `<span class="thermo-tick" style="bottom:${t}%"><small>${t}°F</small></span>`).join("")}
-      </div></div>`;
+    const y = (t) => 310 - t * 2.9;
+    let ticks = "";
+    for (let t = 0; t <= 100; t++) {
+      const len = t % 10 === 0 ? 16 : t % 5 === 0 ? 11 : 6;
+      ticks += `<line x1="64" y1="${y(t)}" x2="${64 + len}" y2="${y(t)}" class="thermo-tick-line"/>`;
+      if (t % 10 === 0) {
+        ticks += `<text x="${64 + len + 5}" y="${y(t) + 4}" class="thermo-text">${t}°F</text>`;
+      }
+    }
+    return `<svg class="thermo-svg" viewBox="0 0 150 330" role="img" aria-label="Thermometer">
+      <rect x="34" y="${y(100) - 14}" width="30" height="${310 - y(100) + 14}" rx="15" class="thermo-body"/>
+      <rect x="38" y="${y(v.temp)}" width="22" height="${310 - y(v.temp)}" class="thermo-fill-svg"/>
+      ${ticks}</svg>`;
   }
   if (v.kind === "beaker") {
     const pct = (v.level / v.max) * 100;
     return `<div class="cup-wrap" role="img" aria-label="Beaker">
       <div class="cup beaker"><div class="cup-water" style="height:${pct}%"></div>
-      ${[0, 100, 200, 300, 400, 500].map((t) =>
-        `<span class="cup-tick" style="bottom:${(t / v.max) * 100}%"><small>${t} mL</small></span>`).join("")}
+      ${[0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500].map((t) =>
+        `<span class="cup-tick${t % 100 === 0 ? "" : " minor"}" style="bottom:${(t / v.max) * 100}%">${t % 100 === 0 ? `<small>${t} mL</small>` : ""}</span>`).join("")}
       </div></div>`;
   }
   if (v.kind === "cmRuler") {
