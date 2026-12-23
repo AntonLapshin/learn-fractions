@@ -59,66 +59,61 @@ Florida's end-of-year Grade 3 Mathematics test is the **FAST PM3**
 FAST tests). It is computer-adaptive, 35–40 items in up to 100 minutes,
 no calculator and no reference sheet in Grade 3, with blank scratch
 paper provided. Four reporting categories each make up 23–29% of the
-test; Fractional Reasoning covers benchmarks MA.3.FR.1.1, 1.2, 1.3,
-2.1 and 2.2. Two practice modes mirror that design:
+test, covering 34 B.E.S.T. benchmarks. This app mirrors that design:
 
 - **🍕 FAST Fractions Practice (15 items)** — the Fractional Reasoning
-  slice, sampled across all five benchmarks (extra weight on plotting,
-  ordering and comparing, MA.3.FR.2.1). Denominators stay inside the
-  benchmark limit (2, 3, 4, 5, 6, 8, 10, 12); comparisons use the same
-  numerator or the same denominator; equivalence is identified with
-  models and number lines at or below one whole (not generated);
-  fractions greater than one, mixed-number thinking, and standard /
-  numeral-word / word forms all appear.
+  slice: all five fraction benchmarks, weighted toward unit fractions
+  and plot/order/compare (MA.3.FR.1.1 and 2.1). Denominators stay inside
+  the benchmark limit (2, 3, 4, 5, 6, 8, 10, 12); comparisons use the
+  same numerator or the same denominator; equivalence is identified
+  with models and number lines at or below one whole (not generated).
+  This mode reports a practice score only — a fractions-only test
+  cannot estimate a FAST scale score or level.
 - **🎓 FAST PM3 Full Mock (36 items)** — 9 items from each reporting
-  category (Number Sense and Additive Reasoning; Number Sense and
-  Multiplicative Reasoning; Fractional Reasoning; Geometric Reasoning,
-  Measurement, and Data), like the real blueprint proportions.
+  category, one sitting with a 100-minute countdown, pause/resume if
+  life interrupts. All 34 benchmarks are reachable, and item types
+  rotate across attempts (least-seen first) so coverage builds over
+  time instead of repeating the same templates.
+- **🎯 Benchmark Drills (5 items)** — one benchmark at a time, untimed,
+  from the parent view (weakest benchmarks first, based on saved
+  item-level history) or the drill picker. Missed benchmarks in any
+  report link straight to a drill.
 
-Both modes use authentic FAST mathematics item formats: multiple choice
-(A–D), select-all multiselect, editing-task dropdowns, matching
-(True/False table), equation-editor entry (type the fraction or number),
-fraction-model shading, graphing (plot a point on a number line),
-ordering, visual answer choices (arrays, graphs, shapes), and two- and
-three-part items. Item style follows Florida's released Grade 3 items:
-multi-step contexts, inverse problems ("adds the fraction to itself 7
-times…"), translation between tables/graphs/models, points on separate
-number lines, and distractors built from common misconceptions — like
-answering the first step of a two-step problem.
+The variant bank has **100+ item types** across all benchmarks, in
+authentic FAST formats at roughly the released form's mix (~40%
+multiple choice, ~27% typed equation-editor entry, ~12% select-all,
+plus embedded dropdown sentences, hot-text selection, matching grids,
+True/False tables, fraction-model building and shading, number-line
+plotting, ordering, grid drawing, and two-part items worth 2 points
+with partial credit). Graphics require reading: scaled bar-graph axes
+with no values printed on bars, measuring tools with sparse labels,
+same-size wholes. Content respects the benchmark clarifications — no
+missing rectangle sides, no eighth-cup readings, no measurement
+conversions, elapsed time within a.m./p.m., factors within 12.
 
-**The exam is computer-adaptive, like the real FAST.** Each answer
-updates an ability estimate and the next item is generated above it
-(hard variants from tier 3 up), so a Level 3 student quickly reaches
-the hardest variants instead of coasting — practice is deliberately a
-little harder than the real thing. Item types also follow Florida's
-sample test materials: unknown-letter algebra (`u × 12 = 24`, two-part:
-expression to find u, then its value), inequality select-all
-(`___ > 7,652`), even/odd explanation dropdowns, equivalent fraction
-*models* select-all, scaled pictographs, ruler and clock reading,
-area-and-perimeter together, and points/lines/segments/rays including
-parallel, perpendicular and intersecting lines (MA.3.GR.1.1). As on the real
-test, every item must be answered to move on; flag questions 🚩 and go
-back to change answers (already-delivered items don't change).
+**The exam is computer-adaptive, like the real FAST.** Difficulty tiers
+span the scale (anchors 168–216), so the engine keeps moving at every
+level: a student around 206 gets tier-4 items, streaks push to the
+hardest tier-5 variants (inverse, two-step, exact-set, scaled
+displays), misses ease off. Every item must be answered to move on;
+flag questions 🚩 and go back to change answers.
 
-**Results are a FAST-style practice report**, modeled on Florida's
-Individual Student Report: estimated scale score with achievement-level
-bands, estimated percentile, comparison with the Florida average,
-per-category performance (dot + likely range, Below / At-Near / Above
-the Standard, what it means and next steps), a progress chart and table
-across saved attempts, and an item-by-item table (question #, benchmark
-key, benchmark, points earned/possible) — printable via the Print
-report button. The estimated score comes from this app's simple
-adaptive model (Bayesian posterior with a prior, calibrated so an
-on-level student answers about two-thirds correct, matching real FAST
-raw rates — a 30/36 hard run estimates mid Level 4, not Level 5); it
-is a practice-tracking estimate, **not** an official FAST score. An explained review of every item and one-tap links back to
-the missions that practice missed fraction skills follow the report.
+**Results are a FAST-style practice report**: estimated scale score
+with a likely range (uncertainty is shown, not hidden), achievement
+level, estimated percentile, per-category dot + likely range, progress
+across attempts, and an item-by-item benchmark table — printable.
+Calibration is deliberately conservative: Level 5 must be earned with
+sustained success on the hardest items; a strong run on tier-4 items
+estimates Level 4, not 5. It is still a practice-tracking estimate
+from generated items, **not** an official FAST score, and no practice
+tool can guarantee a real-test level — but the estimate now means
+something defensible. An explained review of every item follows, with
+drill and mission links for missed skills.
 
 Note the deliberate split: the *lessons* still teach enrichment tricks
-(butterfly cross-multiplying with denominators like 13 and 15,
-simplifying, benchmark estimation) because they build fraction sense —
-but those are beyond the Grade 3 benchmarks, so they no longer appear
-in the exam.
+(butterfly cross-multiplying, simplifying, benchmark estimation)
+because they build fraction sense — but those are beyond the Grade 3
+benchmarks, so they do not appear in the exam.
 
 - **Perfect score unlocks an animated gift** 🎁 — bonus stars, a confetti
   celebration, and a glowing, bouncing gift banner that lives on the
@@ -128,11 +123,11 @@ Sources used for the alignment (Florida Department of Education):
 [FAST Mathematics Test Design Summary and Blueprint](https://www.fldoe.org/file/20102/TDS-FAST-Math.pdf),
 [Grade 3 Mathematics B.E.S.T. benchmarks](https://www.fldoe.org/core/fileparse.php/7576/urlt/Grade-3.pdf),
 the [Statewide Assessments Guide](https://www.fldoe.org/file/20102/K12SAG.pdf)
-(item types), and the
-[Spring 2024 Released Test Items](https://flfast.org/content/contentresources/en/2024%20Test%20Release%20Support%20Document%20Practice%20Test%20Math%20Grade%203.pdf)
-and the [Grade 3 Sample Test Materials Answer Key](https://flfast.org/content/contentresources/en/FAST_3M_Answer-Key_PBT.pdf)
-(item style and difficulty). This app is independent practice material,
-not an official test; always also try the official FAST sample items.
+(item types and adaptivity), and the Spring 2024 released Grade 3
+items and sample-item answer key via [flfast.org](https://flfast.org)
+(item style and difficulty). This app is independent practice
+material, not an official test; always also try the official FAST
+sample items.
 
 ## Kid-friendly details
 
