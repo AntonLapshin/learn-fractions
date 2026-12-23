@@ -4209,13 +4209,48 @@ function giftHTML(id = "giftBanner") {
   </button>`;
 }
 
-/* ---------------- map & lesson shell ---------------- */
-function showMap() {
+/* ---------------- start screen, map & lesson shell ---------------- */
+function subjectHome(subject) {
+  if (subject === "reading") showQuizIntro("reading");
+  else showMap();
+}
+function showStart() {
   const doneCount = LESSONS.filter((_, i) => progress.done[i]).length;
+  const savedMode = progress.savedQuiz && EXAM_MODES[progress.savedQuiz.mode];
+  const savedNote = (subject) => savedMode && savedMode.subject === subject
+    ? `<span class="done-badge" title="Saved test in progress">⏸ Saved test</span>` : "";
   app.innerHTML = `
     <section class="hero">
       <h1>Your <span class="rainbow">Fraction Adventure</span> 🗺️</h1>
-      <p>${LESSONS.length} math missions covering every topic on the real FAST Math test — fractions, place value, multiplication, geometry, measurement and data — plus FAST Reading practice with real passage sets, then the exam-style mocks.
+      <p>Pick your adventure: math missions and the FAST Math mock, or reading passage sets and the FAST Reading mock.</p>
+    </section>
+    ${giftHTML()}
+    <section class="map subject-grid">
+      <button type="button" class="level-card subject-card c-coral" data-subject="math">
+        <span class="num">➕</span>${savedNote("math")}
+        <span class="icon">🍕</span><h2>Math</h2>
+        <p>${LESSONS.length} missions covering every topic on the real FAST Math test — fractions, place value, multiplication, geometry, measurement and data — plus the exam-style mocks.
+        ${doneCount ? `You've finished <strong>${doneCount} of ${LESSONS.length}</strong> missions.` : ""}</p>
+        ${bestForMode("full") ? `<p><strong>Best full mock: 🏅 ${bestForMode("full")}</strong></p>` : ""}
+      </button>
+      <button type="button" class="level-card subject-card c-teal" data-subject="reading" style="animation-delay:.12s">
+        <span class="num">📚</span>${savedNote("reading")}
+        <span class="icon">📖</span><h2>Reading</h2>
+        <p>FAST ELA Reading practice with real passage sets — a story, a poem with a story, an article, and paired texts — plus benchmark drills for theme, figurative language, context clues and more.</p>
+        ${bestForMode("reading") ? `<p><strong>Best full mock: 🏅 ${bestForMode("reading")}</strong></p>` : ""}
+      </button>
+    </section>`;
+  scrollTop();
+}
+function showMap() {
+  const doneCount = LESSONS.filter((_, i) => progress.done[i]).length;
+  app.innerHTML = `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-nav="start">🏠 Start</button>
+      <h1>🍕 Math Missions</h1>
+    </div>
+    <section class="hero">
+      <p>${LESSONS.length} math missions covering every topic on the real FAST Math test — fractions, place value, multiplication, geometry, measurement and data — then the exam-style mocks.
       ${doneCount ? `You've finished <strong>${doneCount} of ${LESSONS.length}</strong> missions. Keep going!` : "Start with Mission 1, or jump anywhere you like."}</p>
     </section>
     ${giftHTML()}
@@ -4241,23 +4276,28 @@ function showMap() {
         <p>Florida-style end-of-year practice: a 15-question fractions test, or a full 36-question mock across all four categories.
         ${progress.perfectGift ? "Your perfect-score gift is on the dashboard above 🎁" : "Get every question right to unlock a mystery gift 🎁"}</p>
       </button>
-      <button type="button" class="level-card quiz-card reading-card" data-quiz="reading" style="animation-delay:.55s">
-        <span class="num" style="background:var(--sun);color:var(--ink)">📚</span>
-        ${bestForMode("readingPractice") || bestForMode("reading") ? `<span class="done-badge" title="Best reading score">🏅 ${bestForMode("readingPractice") || bestForMode("reading")}</span>` : ""}
-        <span class="icon">📖</span><h2>FAST Reading PM3 Practice</h2>
-        <p>Passage sets like the real test — a story, a poem with a story, an article, and paired texts. A 18–20 question practice, or the full 38-question mock.</p>
-      </button>
     </section>`;
-  app.removeEventListener("click", mapClick);
-  app.addEventListener("click", mapClick);
   scrollTop();
 }
-function mapClick(e) {
-  if (e.target.closest("#giftBanner")) { confetti(120); soundGood(); return; }
-  const lesson = e.target.closest("[data-lesson]");
-  const quiz = e.target.closest("[data-quiz]");
-  if (lesson) { app.removeEventListener("click", mapClick); showLesson(+lesson.dataset.lesson); }
-  else if (quiz) { app.removeEventListener("click", mapClick); showQuizIntro(quiz.dataset.quiz); }
+/* One delegated listener for tile navigation, attached once and never
+   removed. The old code removed it before rendering the next screen,
+   so a single render error (e.g. reading.js not yet deployed when the
+   Reading tile was clicked) left the map visible but every tile dead. */
+function navClick(e) {
+  try {
+    if (e.target.closest("#giftBanner")) { confetti(120); soundGood(); return; }
+    const nav = e.target.closest("[data-nav]");
+    const subject = e.target.closest("[data-subject]");
+    const lesson = e.target.closest("[data-lesson]");
+    const quiz = e.target.closest("[data-quiz]");
+    if (nav) showStart();
+    else if (subject) subjectHome(subject.dataset.subject);
+    else if (lesson) showLesson(+lesson.dataset.lesson);
+    else if (quiz) showQuizIntro(quiz.dataset.quiz);
+  } catch (err) {
+    console.error("Navigation failed, back to start screen:", err);
+    showStart();
+  }
 }
 
 function showLesson(idx) {
@@ -4282,7 +4322,7 @@ function showLesson(idx) {
     const next = idx + 1 < LESSONS.length
       ? `<button type="button" class="btn" id="nextBtn">Next mission: ${LESSONS[idx + 1].title} ➜</button>`
       : `<button type="button" class="btn grape" id="nextBtn">🎓 Take the FAST PM3 Practice!</button>`;
-    $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">Back to map 🗺️</button>`;
+    $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">${subject === "reading" ? "Back to start 🏠" : "Back to map 🗺️"}</button>`;
     $("#nextBtn").addEventListener("click", () =>
       idx + 1 < LESSONS.length ? showLesson(idx + 1) : showQuizIntro());
     $("#mapBtn").addEventListener("click", showMap);
@@ -4373,8 +4413,25 @@ function parentPanelHTML(subject = "math") {
     <p><small>Weakest benchmarks first (at least 2 attempts). Drills are 5 untimed questions on one benchmark.</small></p></div>`;
 }
 function showQuizIntro(subject = "math") {
-  const saved = progress.savedQuiz &&
-    EXAM_MODES[progress.savedQuiz.mode].subject === subject ? progress.savedQuiz : null;
+  if (subject === "reading" && !Reading) {
+    // reading.js failed to load (e.g. clicked during a deploy). Say so
+    // instead of throwing and leaving dead tiles behind.
+    app.innerHTML = `
+      <section class="lesson">
+        <div class="lesson-head">
+          <button type="button" class="back-btn" data-nav="start">🏠 Start</button>
+          <h1>📚 FAST Reading PM3 Practice</h1>
+        </div>
+        <div class="card">
+          <p class="big-text">The reading passages did not load this time. Refresh the page and tap Reading again — your stars and progress are saved. 🌱</p>
+        </div>
+      </section>`;
+    scrollTop();
+    return;
+  }
+  const savedMode = progress.savedQuiz && EXAM_MODES[progress.savedQuiz.mode];
+  if (progress.savedQuiz && !savedMode) { progress.savedQuiz = null; store.save(progress); }
+  const saved = savedMode && savedMode.subject === subject ? progress.savedQuiz : null;
   const modes = subject === "reading" ? ["readingPractice", "reading"] : ["fractions", "full"];
   const drillMode = subject === "reading" ? "readingDrill" : "drill";
   const benchmarks = subject === "reading"
@@ -4383,7 +4440,7 @@ function showQuizIntro(subject = "math") {
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
-        <button type="button" class="back-btn" id="backBtn">🗺️ Map</button>
+        <button type="button" class="back-btn" id="backBtn">${subject === "reading" ? "🏠 Start" : "🗺️ Map"}</button>
         <h1>${subject === "reading" ? "📚 FAST Reading PM3 Practice" : "🎓 FAST Math PM3 Practice"}</h1>
       </div>
       <div class="card">
@@ -4420,7 +4477,7 @@ function showQuizIntro(subject = "math") {
       </div>
     </section>`;
   const saveName = () => { progress.studentName = $("#studentName").value.trim(); store.save(progress); };
-  $("#backBtn").addEventListener("click", showMap);
+  $("#backBtn").addEventListener("click", () => subject === "reading" ? showStart() : showMap());
   $$("[data-mode]").forEach((b) => b.addEventListener("click", () => {
     saveName(); startQuiz(b.dataset.mode);
   }));
@@ -4535,7 +4592,7 @@ function renderQuizShell() {
         <div id="submitWarn"></div>
       </div>
     </section>`;
-  $("#quitBtn").addEventListener("click", () => { saveQuizState(); stopTimer(); showMap(); });
+  $("#quitBtn").addEventListener("click", () => { saveQuizState(); stopTimer(); subjectHome(EXAM_MODES[quiz.mode].subject); });
   $("#prevBtn").addEventListener("click", () => { if (quiz.current > 0) { quiz.current--; drawQuestion(); } });
   $("#nextBtn").addEventListener("click", () => {
     const q = quiz.questions[quiz.current];
@@ -5312,8 +5369,8 @@ function finishQuiz() {
         }).join("")}
       </div>
     </section>`;
-  $("#backBtn").addEventListener("click", showMap);
-  $("#mapBtn").addEventListener("click", showMap);
+  $("#backBtn").addEventListener("click", () => subject === "reading" ? showStart() : showMap());
+  $("#mapBtn").addEventListener("click", () => subject === "reading" ? showStart() : showMap());
   $("#modesBtn").addEventListener("click", () => showQuizIntro(subject));
   $("#againBtn").addEventListener("click", () => startQuiz(quiz.mode, { benchmark: quiz.benchmark }));
   $("#printBtn").addEventListener("click", () => window.print());
@@ -5326,6 +5383,7 @@ function finishQuiz() {
   scrollTop();
 }
 
-$("#brandBtn").addEventListener("click", showMap);
-showMap();
+$("#brandBtn").addEventListener("click", showStart);
+app.addEventListener("click", navClick);
+showStart();
 }

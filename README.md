@@ -17,6 +17,10 @@ python3 -m http.server 8000
 
 ## The adventure map
 
+The app opens on a start screen: choose **🍕 Math** (missions plus the
+FAST Math mocks) or **📖 Reading** (FAST Reading passage sets, drills and
+mock). The brand button in the corner always returns to the start screen.
+
 Missions increase in complexity and follow the 3rd-grade fraction standards
 (equal parts, unit fractions, number line, equivalence, comparison,
 whole numbers as fractions):

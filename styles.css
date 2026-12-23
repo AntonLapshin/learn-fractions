@@ -583,3 +583,12 @@ input[type="range"] { width: 100%; height: 44px; accent-color: var(--coral); cur
 .review-passage summary { cursor: pointer; font-weight: 800; color: var(--grape-dark); }
 .review-passage .passage-card { position: static; max-height: 40vh; margin-top: 8px; }
 .reading-card { border-color: #b8e6dd; }
+
+/* ---------- start screen: choose Math or Reading ---------- */
+.subject-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 34px; }
+.subject-card { padding: 30px 28px; cursor: pointer; }
+.subject-card .icon { font-size: 3.6rem; }
+.subject-card h2 { font-size: 2rem; }
+.subject-card p { font-size: 1.08rem; }
+.subject-card .done-badge { font-size: 1rem; font-weight: 800; color: var(--ink-soft); }
+.level-card { cursor: pointer; }
