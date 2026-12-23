@@ -29,7 +29,19 @@ jobs:
       - name: Prepare site
         run: |
           mkdir -p dist
-          cp index.html styles.css app.js dist/
+          cp index.html styles.css app.js reading.js dist/
+          # Fail the deploy if index.html references a local file that
+          # is not in dist/ (a missing reading.js once shipped silently
+          # and broke the Reading exam on the live site).
+          for ref in $(grep -oE '(src|href)="[^"]+\.(js|css)(\?[^"]*)?"' index.html | cut -d'"' -f2); do
+            case "$ref" in http*|data:*|'#'*) continue ;; esac
+            file="${ref%%\?*}"
+            if [ ! -f "dist/$file" ]; then
+              echo "::error::index.html references $ref but dist/$file is missing"
+              exit 1
+            fi
+          done
+          ls -la dist/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
