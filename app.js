@@ -3159,7 +3159,7 @@ const store = {
   save(s) { try { localStorage.setItem("fractionAdventure.v1", JSON.stringify(s)); } catch { /* private mode */ } },
 };
 const progress = Object.assign(
-  { done: {}, stars: 0, bestQuiz: null, bestExam: null, bestExams: null, perfectGift: null, studentName: "", examHistory: [] }, store.load());
+  { done: {}, readingDone: {}, stars: 0, bestQuiz: null, bestExam: null, bestExams: null, perfectGift: null, studentName: "", examHistory: [] }, store.load());
 const QUIZ_TOTAL = QUIZ_PLAN.length;
 function bestExamText() {
   if (progress.bestExam) return `${progress.bestExam.score}/${progress.bestExam.total}`;
@@ -4211,7 +4211,7 @@ function giftHTML(id = "giftBanner") {
 
 /* ---------------- start screen, map & lesson shell ---------------- */
 function subjectHome(subject) {
-  if (subject === "reading") showQuizIntro("reading");
+  if (subject === "reading") showReadingHome();
   else showMap();
 }
 function showStart() {
@@ -4236,7 +4236,7 @@ function showStart() {
       <button type="button" class="level-card subject-card c-teal" data-subject="reading" style="animation-delay:.12s">
         <span class="num">📚</span>${savedNote("reading")}
         <span class="icon">📖</span><h2>Reading</h2>
-        <p>FAST ELA Reading practice with real passage sets — a story, a poem with a story, an article, and paired texts — plus benchmark drills for theme, figurative language, context clues and more.</p>
+        <p>13 reading quests covering every skill on the real FAST Reading test — theme, figurative language, context clues, comparing authors — plus passage-set mocks and benchmark drills.</p>
         ${bestForMode("reading") ? `<p><strong>Best full mock: 🏅 ${bestForMode("reading")}</strong></p>` : ""}
       </button>
     </section>`;
@@ -4289,15 +4289,242 @@ function navClick(e) {
     const nav = e.target.closest("[data-nav]");
     const subject = e.target.closest("[data-subject]");
     const lesson = e.target.closest("[data-lesson]");
+    const readingLesson = e.target.closest("[data-reading-lesson]");
     const quiz = e.target.closest("[data-quiz]");
     if (nav) showStart();
     else if (subject) subjectHome(subject.dataset.subject);
+    else if (readingLesson) showReadingLesson(+readingLesson.dataset.readingLesson);
     else if (lesson) showLesson(+lesson.dataset.lesson);
     else if (quiz) showQuizIntro(quiz.dataset.quiz);
   } catch (err) {
     console.error("Navigation failed, back to start screen:", err);
     showStart();
   }
+}
+
+/* ---------------- reading home & lessons ---------------- */
+const ReadingLessonData = (typeof window !== "undefined" && window.ReadingLessons) || null;
+function readingLessons() {
+  return ReadingLessonData ? ReadingLessonData.READING_LESSONS : [];
+}
+function showReadingHome() {
+  if (!Reading) { showQuizIntro("reading"); return; } // refresh card
+  const lessons = readingLessons();
+  const done = progress.readingDone || {};
+  const doneCount = lessons.filter((l) => done[l.benchmark]).length;
+  const savedMode = progress.savedQuiz && EXAM_MODES[progress.savedQuiz.mode];
+  app.innerHTML = `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-nav="start">🏠 Start</button>
+      <h1>📖 Reading Adventures</h1>
+    </div>
+    <section class="hero">
+      <p>${lessons.length} reading quests covering <strong>every skill on the real FAST Reading test</strong> — theme, figurative language, context clues, comparing authors and more — then the exam-style mocks.
+      ${doneCount ? `You've finished <strong>${doneCount} of ${lessons.length}</strong> quests. Keep going!` : "Start with Quest 1, or jump to any skill you like."}</p>
+    </section>
+    ${giftHTML()}
+    ${Reading.READING_CATEGORIES.map((cat) => `
+    <h2 class="map-group">${cat}</h2>
+    <section class="map">
+      ${lessons.map((l, i) => ({ l, i }))
+        .filter(({ l }) => Reading.READING_BENCHMARK_CATEGORY[l.benchmark] === cat)
+        .map(({ l, i }) => `
+        <button type="button" class="level-card ${l.color}" data-reading-lesson="${i}" style="animation-delay:${(i % 10) * 0.07}s">
+          <span class="num">${i + 1}</span>
+          ${done[l.benchmark] ? `<span class="done-badge" title="Quest complete">⭐</span>` : ""}
+          <span class="icon">${l.icon}</span><h2>${l.title}</h2><p>${l.blurb}</p>
+          <p><small>${l.benchmark} · ${Reading.READING_SKILLS[l.benchmark]}</small></p>
+        </button>`).join("")}
+    </section>`).join("")}
+    <section class="map">
+      <button type="button" class="level-card quiz-card reading-card" data-quiz="reading" style="animation-delay:.45s">
+        <span class="num" style="background:var(--sun);color:var(--ink)">📚</span>
+        ${savedMode && savedMode.subject === "reading" ? `<span class="done-badge" title="Saved test in progress">⏸ Saved test</span>`
+          : bestForMode("readingPractice") || bestForMode("reading") ? `<span class="done-badge" title="Best reading score">🏅 ${bestForMode("readingPractice") || bestForMode("reading")}</span>` : ""}
+        <span class="icon">📝</span><h2>FAST Reading PM3 Practice</h2>
+        <p>Passage sets like the real test — an 18–20 question practice, the full 38-question mock, and benchmark drills.</p>
+      </button>
+    </section>`;
+  scrollTop();
+}
+
+function showReadingLesson(idx) {
+  const lesson = readingLessons()[idx];
+  if (!lesson || !Reading) { showReadingHome(); return; }
+  let step = 0;               // 0..steps.length-1, then mission
+  let solved = false;
+  let wrongPicks = new Set();
+  let mission = null;         // { pool, at, correct, answer, locked }
+
+  const dots = () => `<div class="dots">${lesson.steps.map((_, i) =>
+    `<span class="${i === step ? "on" : i < step ? "done" : ""}"></span>`).join("")}
+    <span class="${step >= lesson.steps.length ? "on" : ""}" title="Mission"></span></div>`;
+
+  function render() {
+    const inMission = step >= lesson.steps.length;
+    app.innerHTML = `
+      <section class="lesson">
+        <div class="lesson-head">
+          <button type="button" class="back-btn" id="backReading">📖 Reading</button>
+          <h1>${lesson.icon} ${lesson.title}</h1>
+          ${dots()}
+        </div>
+        ${step === 0 ? mascot(lesson.quest) : ""}
+        <div class="card secret-card">
+          <h2>🗝️ The secret strategy</h2>
+          <p class="big-text">${lesson.secret}</p>
+          <p class="covers">${lesson.covers.map((c) => `<span class="cover-chip">${c}</span>`).join(" ")}</p>
+          <p><small>${lesson.benchmark} — ${Reading.READING_BENCHMARK_TEXT[lesson.benchmark]}</small></p>
+        </div>
+        <div id="lessonBody"></div>
+        <div id="fb"></div>
+        <div class="btn-row" id="lessonBtns"></div>
+      </section>`;
+    $("#backReading").addEventListener("click", showReadingHome);
+    if (inMission) renderMission();
+    else renderStep();
+    scrollTop();
+  }
+
+  function renderStep() {
+    const s = lesson.steps[step];
+    solved = false; wrongPicks = new Set();
+    $("#lessonBody").innerHTML = `
+      <div class="card">
+        <h2>${s.title}</h2>
+        <div class="big-text">${s.body}</div>
+        <div class="lesson-example">${s.example}</div>
+        <p class="q-text">${s.check.q}</p>
+        <div class="choices exam-choices reading-choices" id="checkChoices">
+          ${s.check.choices.map((c, i) => examChoiceHTML(c, i, false)).join("")}
+        </div>
+      </div>
+      ${step === lesson.steps.length - 1 ? `<div class="card trap-card"><p class="big-text">${lesson.trap}</p></div>` : ""}`;
+    $("#lessonBtns").innerHTML = `
+      <button type="button" class="btn" id="nextStepBtn" disabled>
+        ${step === lesson.steps.length - 1 ? "Start the mission ⭐" : "Next step ➜"}</button>`;
+    $$("#checkChoices .choice").forEach((btn) => btn.addEventListener("click", () => {
+      if (solved) return;
+      const i = +btn.dataset.i;
+      if (i === s.check.answer) {
+        solved = true;
+        btn.classList.add("selected");
+        soundGood();
+        $("#fb").innerHTML = feedbackHTML("good", "✅ Exactly right!", s.check.why);
+        $("#nextStepBtn").disabled = false;
+      } else {
+        wrongPicks.add(i);
+        btn.classList.add("wrong");
+        soundTry();
+        $("#fb").innerHTML = feedbackHTML("try", "💡 Not quite — try again!",
+          "Reread the mini-text and look for the clue. You can do it!");
+      }
+    }));
+    $("#nextStepBtn").addEventListener("click", () => { step++; render(); });
+  }
+
+  function renderMission() {
+    if (!mission) {
+      mission = {
+        pool: Reading.generateReadingDrill(rng, lesson.benchmark, seenTypeCounts()),
+        at: 0, correct: 0, answer: null, locked: false,
+      };
+    }
+    const current = mission.pool[mission.at % mission.pool.length];
+    $("#lessonBody").innerHTML = `
+      <div class="card">
+        <h2>⭐ Your mission: get 3 right</h2>
+        <p class="big-text" id="missionScore">⭐ ${mission.correct} of 3</p>
+        <p class="exam-hint">Real exam questions on ${Reading.READING_SKILLS[lesson.benchmark]} (${lesson.benchmark}). Wrong answers don't count — learn from the explanation and try the next one.</p>
+        <div id="missionBox">${questionBodyHTML(current, mission.answer)}</div>
+      </div>`;
+    $("#lessonBtns").innerHTML = `
+      <button type="button" class="btn" id="checkBtn">${mission.locked ? "Next question ➜" : "Check ✓"}</button>
+      <button type="button" class="btn ghost" id="skipBtn">New question 🎲</button>`;
+    bindMissionInputs(current);
+    $("#skipBtn").addEventListener("click", () => {
+      mission.at++; mission.answer = null; mission.locked = false; renderMissionOnly();
+    });
+    $("#checkBtn").addEventListener("click", () => {
+      if (mission.locked) {
+        mission.at++; mission.answer = null; mission.locked = false; renderMissionOnly(); return;
+      }
+      if (!isAnswered(current, mission.answer)) {
+        $("#fb").innerHTML = feedbackHTML("try", "✋ Answer first!", "Give your best answer, then press Check.");
+        return;
+      }
+      mission.locked = true;
+      if (isCorrectAnswer(current, mission.answer)) {
+        mission.correct++;
+        soundGood();
+        $("#fb").innerHTML = feedbackHTML("good", "✅ Exactly right!",
+          `${promptHTML(current.why)}${mission.correct >= 3 ? " Mission complete! 🎉" : " Press Next question to keep going."}`);
+        if (mission.correct >= 3) completeLesson();
+        else renderMissionOnly(true);
+      } else {
+        soundTry();
+        $("#fb").innerHTML = feedbackHTML("try", "💡 Not quite — here's the trick:",
+          `${promptHTML(current.why)} Press Next question for a new one.`);
+        renderMissionOnly(true);
+      }
+    });
+  }
+  // Re-render mission card without losing feedback text.
+  function renderMissionOnly(keepFeedback = false) {
+    const fb = keepFeedback ? $("#fb").innerHTML : "";
+    renderMission();
+    if (keepFeedback) $("#fb").innerHTML = fb;
+  }
+  function bindMissionInputs(current) {
+    const set = (v) => { mission.answer = v; if (!mission.locked) renderMissionOnly(); };
+    const q = current;
+    if (q.format === "mc") {
+      $$("#missionBox #qChoices .choice").forEach((b) =>
+        b.addEventListener("click", () => set(+b.dataset.i)));
+    } else if (q.format === "multi" || q.format === "hotText") {
+      const sel = q.format === "multi" ? "#missionBox #qChoices .choice" : "#missionBox #qChoices .hot-token";
+      $$(sel).forEach((b) => b.addEventListener("click", () => {
+        const cur = new Set(Array.isArray(mission.answer) ? mission.answer : []);
+        const i = +b.dataset.i;
+        cur.has(i) ? cur.delete(i) : cur.add(i);
+        set([...cur]);
+      }));
+    } else if (q.format === "matchingGrid") {
+      $$("#missionBox [data-match]").forEach((sel) =>
+        sel.addEventListener("change", (e) => {
+          const cur = Array.isArray(mission.answer) ? [...mission.answer] : Array(q.rows.length).fill(null);
+          cur[+e.target.dataset.match] = e.target.value || null;
+          mission.answer = cur;
+        }));
+    } else if (q.format === "twoPart") {
+      $$("#missionBox [data-part]").forEach((group) => {
+        const pi = +group.dataset.part;
+        $$(".choice", group).forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const cur = Array.isArray(mission.answer) ? [...mission.answer] : Array(q.parts.length).fill(null);
+            cur[pi] = +btn.dataset.i;
+            set(cur);
+          }));
+      });
+    }
+  }
+  function completeLesson() {
+    progress.readingDone = progress.readingDone || {};
+    const firstTime = !progress.readingDone[lesson.benchmark];
+    progress.readingDone[lesson.benchmark] = true;
+    store.save(progress);
+    if (firstTime) awardStars(5);
+    confetti(80);
+    const nextIdx = idx + 1 < readingLessons().length ? idx + 1 : null;
+    $("#lessonBtns").innerHTML = `
+      ${nextIdx !== null ? `<button type="button" class="btn" id="nextLessonBtn">Next quest: ${readingLessons()[nextIdx].title} ➜</button>` : ""}
+      <button type="button" class="btn ghost" id="homeBtn">Back to Reading 📖</button>`;
+    if (nextIdx !== null) $("#nextLessonBtn").addEventListener("click", () => showReadingLesson(nextIdx));
+    $("#homeBtn").addEventListener("click", showReadingHome);
+    $("#lessonBtns").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  render();
 }
 
 function showLesson(idx) {
@@ -4322,7 +4549,7 @@ function showLesson(idx) {
     const next = idx + 1 < LESSONS.length
       ? `<button type="button" class="btn" id="nextBtn">Next mission: ${LESSONS[idx + 1].title} ➜</button>`
       : `<button type="button" class="btn grape" id="nextBtn">🎓 Take the FAST PM3 Practice!</button>`;
-    $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">${subject === "reading" ? "Back to start 🏠" : "Back to map 🗺️"}</button>`;
+    $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">${subject === "reading" ? "Back to Reading 📖" : "Back to map 🗺️"}</button>`;
     $("#nextBtn").addEventListener("click", () =>
       idx + 1 < LESSONS.length ? showLesson(idx + 1) : showQuizIntro());
     $("#mapBtn").addEventListener("click", showMap);
@@ -4440,7 +4667,7 @@ function showQuizIntro(subject = "math") {
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
-        <button type="button" class="back-btn" id="backBtn">${subject === "reading" ? "🏠 Start" : "🗺️ Map"}</button>
+        <button type="button" class="back-btn" id="backBtn">${subject === "reading" ? "📖 Reading" : "🗺️ Map"}</button>
         <h1>${subject === "reading" ? "📚 FAST Reading PM3 Practice" : "🎓 FAST Math PM3 Practice"}</h1>
       </div>
       <div class="card">
@@ -4477,7 +4704,7 @@ function showQuizIntro(subject = "math") {
       </div>
     </section>`;
   const saveName = () => { progress.studentName = $("#studentName").value.trim(); store.save(progress); };
-  $("#backBtn").addEventListener("click", () => subject === "reading" ? showStart() : showMap());
+  $("#backBtn").addEventListener("click", () => subject === "reading" ? showReadingHome() : showMap());
   $$("[data-mode]").forEach((b) => b.addEventListener("click", () => {
     saveName(); startQuiz(b.dataset.mode);
   }));
@@ -5369,8 +5596,8 @@ function finishQuiz() {
         }).join("")}
       </div>
     </section>`;
-  $("#backBtn").addEventListener("click", () => subject === "reading" ? showStart() : showMap());
-  $("#mapBtn").addEventListener("click", () => subject === "reading" ? showStart() : showMap());
+  $("#backBtn").addEventListener("click", () => subject === "reading" ? showReadingHome() : showMap());
+  $("#mapBtn").addEventListener("click", () => subject === "reading" ? showReadingHome() : showMap());
   $("#modesBtn").addEventListener("click", () => showQuizIntro(subject));
   $("#againBtn").addEventListener("click", () => startQuiz(quiz.mode, { benchmark: quiz.benchmark }));
   $("#printBtn").addEventListener("click", () => window.print());

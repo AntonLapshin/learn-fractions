@@ -6,6 +6,8 @@ FAST PM3-style practice exams with fresh random questions every time.
 
 No build step, no dependencies, no accounts. It works offline.
 
+**▶️ Play it live: https://antonlapshin.github.io/learn-fractions/**
+
 ## Run it
 
 Open `index.html` in any browser, or serve the folder:
@@ -18,8 +20,9 @@ python3 -m http.server 8000
 ## The adventure map
 
 The app opens on a start screen: choose **🍕 Math** (missions plus the
-FAST Math mocks) or **📖 Reading** (FAST Reading passage sets, drills and
-mock). The brand button in the corner always returns to the start screen.
+FAST Math mocks) or **📖 Reading** (13 reading quests covering every
+FAST Reading skill, plus passage-set mocks and drills). The brand
+button in the corner always returns to the start screen.
 
 Missions increase in complexity and follow the 3rd-grade fraction standards
 (equal parts, unit fractions, number line, equivalence, comparison,
@@ -139,6 +142,17 @@ covering 13 B.E.S.T. benchmarks. Full research and build plan:
 - **🎯 Reading Benchmark Drills (5 items)** — one ELA benchmark at a
   time from the parent view (weakest first) or the drill picker;
   each item carries its passage.
+- **🗺️ Reading Quests (13 lessons)** — one interactive lesson per
+  assessed benchmark, so coverage is 100% of the blueprint, grouped
+  by the three reporting categories. Each quest is a trail: a secret
+  strategy, three teach-and-check steps with mini-texts (character
+  change, theme, perspectives, poem shapes; text features/structure,
+  central idea, author's purpose, claim & evidence; figurative
+  language, summarizing, comparing authors, roots/affixes, context
+  clues), a trap warning naming the classic distractor, and a
+  get-3-right mission drawn from the real exam bank for that
+  benchmark. Finishing a quest earns stars and a ⭐ on the Reading
+  map; progress is saved with everything else.
 
 The bank has **16 original passage sets** (4 slots × difficulty tiers
 2–5, tier = text complexity and explicitness following the
@@ -205,6 +219,7 @@ sample items.
 | `styles.css` | All styling and animation |
 | `app.js` | Lessons, manipulatives, exam engine, and reports |
 | `reading.js` | FAST Reading passage bank, blueprint assembly, reading scale |
+| `reading-lessons.js` | 13 interactive reading lessons, one per benchmark |
 | `docs/FAST-Grade-3-Reading-Research.md` | Reading research and build plan |
 | `tests/quiz.test.js` | Node tests for the math quiz generator |
 | `tests/reading.test.js` | Node tests for the reading bank and assembly |

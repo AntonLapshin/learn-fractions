@@ -29,7 +29,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir -p dist
-          cp index.html styles.css app.js reading.js dist/
+          cp index.html styles.css app.js reading.js reading-lessons.js dist/
           # Fail the deploy if index.html references a local file that
           # is not in dist/ (a missing reading.js once shipped silently
           # and broke the Reading exam on the live site).
