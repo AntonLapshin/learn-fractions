@@ -3156,7 +3156,10 @@ const rng = Math.random;
 
 const store = {
   load() { try { return JSON.parse(localStorage.getItem("fractionAdventure.v1")) || {}; } catch { return {}; } },
-  save(s) { try { localStorage.setItem("fractionAdventure.v1", JSON.stringify(s)); } catch { /* private mode */ } },
+  save(s) {
+    try { localStorage.setItem("fractionAdventure.v1", JSON.stringify(s)); return true; }
+    catch { return false; /* private mode / quota */ }
+  },
 };
 const progress = Object.assign(
   { done: {}, readingDone: {}, movies: {}, stars: 0, bestQuiz: null, bestExam: null, bestExams: null, perfectGift: null, studentName: "", examHistory: [] }, store.load());
@@ -3209,7 +3212,464 @@ function confetti(count = 70) {
   }
 }
 const announce = (msg) => { $("#live").textContent = msg; };
-const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+let suppressScrollTop = false;
+const scrollTop = () => {
+  if (!suppressScrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+/* ---------------- deep linking / router ----------------
+   Every view is state in the URL query string, in the style of
+   Anton's use-state-in-url (see url-state.js): typed params, defaults
+   omitted, batch updates. Examples:
+     ?view=math
+     ?view=lesson&lesson=3
+     ?view=movie&movie=comparing-fractions-bigger-piece-wins
+     ?view=exam&subject=reading          (choose a test)
+     ?view=exam&mode=full&q=12           (ongoing test, question 12)
+     ?view=results&mode=full
+   An ongoing exam is ONE history entry: moving between questions
+   replaceState()s the q param, so browser Back means "leave the
+   exam" (and asks first), while Back/Forward between views simply
+   re-renders them. Finishing replaces the exam entry with results,
+   so Back from results never resurrects a finished test. */
+const UrlState = window.UrlState || (() => {
+  // url-state.js failed to load: keep navigation working with a
+  // minimal equivalent instead of bricking every tile.
+  const parseSearch = (search) => new Map(new URLSearchParams(search || ""));
+  const buildSearch = (params) => {
+    const s = new URLSearchParams([...params.entries()]).toString();
+    return s ? `?${s}` : "";
+  };
+  const getParamValue = (param, params) => {
+    const value = params.get(param.name);
+    if (value === undefined) return param.defaultValue;
+    return typeof param.defaultValue === "number"
+      ? (Number.isFinite(Number(value)) ? Number(value) : param.defaultValue)
+      : value;
+  };
+  const batchUpdateSearch = (search, updates, { includeExisting = true } = {}) => {
+    const params = includeExisting ? parseSearch(search) : new Map();
+    for (const [param, value] of updates) {
+      if (value === undefined || value === param.defaultValue) params.delete(param.name);
+      else params.set(param.name, String(value));
+    }
+    return buildSearch(params);
+  };
+  return { parseSearch, buildSearch, getParamValue, batchUpdateSearch };
+})();
+
+const ROUTE_PARAMS = {
+  view: { name: "view", defaultValue: "" },
+  subject: { name: "subject", defaultValue: "" },
+  lesson: { name: "lesson", defaultValue: 1 },
+  movie: { name: "movie", defaultValue: "" },
+  mode: { name: "mode", defaultValue: "" },
+  benchmark: { name: "benchmark", defaultValue: "" },
+  q: { name: "q", defaultValue: 1 },
+};
+const ROUTE_VIEWS = new Set(["start", "math", "reading", "lesson",
+  "reading-lesson", "movies", "movie", "exam", "results"]);
+let currentRoute = { view: "start", subject: "", lesson: 1, movie: "",
+  mode: "", benchmark: "", q: 1 };
+let currentView = "start";
+let historyIndex = 0;
+let useHashFallback = false; // file:// in some browsers rejects pushState
+let suppressPop = false;
+let suppressHashChange = false;
+let popGuardToken = 0;
+const scrollByHistoryIndex = new Map();
+
+function normalizeRoute(input = {}) {
+  const view = ROUTE_VIEWS.has(input.view) ? input.view : "start";
+  const subject = input.subject === "reading" ? "reading" : "math";
+  const positiveInt = (value) => {
+    const n = Math.floor(Number(value));
+    return Number.isFinite(n) && n >= 1 ? Math.min(n, 999) : 1;
+  };
+  const route = { view, subject: "", lesson: 1, movie: "", mode: "",
+    benchmark: "", q: 1 };
+  if (view === "lesson" || view === "reading-lesson") {
+    route.lesson = positiveInt(input.lesson);
+  } else if (view === "movies") {
+    route.subject = subject;
+  } else if (view === "movie") {
+    route.movie = String(input.movie || "").slice(0, 120);
+  } else if (view === "exam") {
+    if (input.mode) {
+      route.mode = String(input.mode).slice(0, 40);
+      route.benchmark = String(input.benchmark || "").slice(0, 40);
+      route.q = positiveInt(input.q);
+    } else {
+      route.subject = subject;
+    }
+  } else if (view === "results") {
+    route.mode = String(input.mode || "").slice(0, 40);
+    route.benchmark = String(input.benchmark || "").slice(0, 40);
+  }
+  return route;
+}
+const sameRoute = (a, b) => JSON.stringify(normalizeRoute(a)) ===
+  JSON.stringify(normalizeRoute(b));
+
+function routeSearch(route) {
+  const r = normalizeRoute(route);
+  // Preserve unrelated params (utm etc.); replace only our own.
+  const params = UrlState.parseSearch(window.location.search);
+  for (const param of Object.values(ROUTE_PARAMS)) params.delete(param.name);
+  return UrlState.batchUpdateSearch(UrlState.buildSearch(params), [
+    [ROUTE_PARAMS.view, r.view === "start" ? "" : r.view],
+    // Math is the default subject, so it stays out of the URL.
+    [ROUTE_PARAMS.subject, r.subject === "reading" ? "reading" : ""],
+    [ROUTE_PARAMS.lesson, r.lesson],
+    [ROUTE_PARAMS.movie, r.movie],
+    [ROUTE_PARAMS.mode, r.mode],
+    [ROUTE_PARAMS.benchmark, r.benchmark],
+    [ROUTE_PARAMS.q, r.q],
+  ]);
+}
+function urlForRoute(route) {
+  const search = routeSearch(route);
+  if (useHashFallback) return window.location.pathname + (search ? `#${search}` : "#");
+  const hash = window.location.hash.startsWith("#?") ? "" : window.location.hash;
+  return window.location.pathname + search + hash;
+}
+function readRouteFromUrl() {
+  const search = window.location.search ||
+    (window.location.hash.startsWith("#?") ? window.location.hash.slice(1) : "");
+  const params = UrlState.parseSearch(search);
+  const raw = {};
+  for (const [key, param] of Object.entries(ROUTE_PARAMS)) {
+    raw[key] = UrlState.getParamValue(param, params);
+  }
+  if (!raw.view) raw.view = "start";
+  return normalizeRoute(raw);
+}
+function persistHistoryIndex() {
+  try { sessionStorage.setItem("fractionAdventure.historyIndex", String(historyIndex)); }
+  catch { /* private mode */ }
+}
+function writeHistory(route, replace) {
+  const r = normalizeRoute(route);
+  const idx = replace ? historyIndex : historyIndex + 1;
+  try {
+    window.history[replace ? "replaceState" : "pushState"](
+      { fractionAdventureIndex: idx, route: r }, "", urlForRoute(r));
+  } catch {
+    useHashFallback = true;
+    suppressHashChange = true;
+    setTimeout(() => { suppressHashChange = false; }, 100);
+    const search = routeSearch(r);
+    if (replace) window.location.replace(urlForRoute(r));
+    else window.location.hash = search ? search.slice(1) : "";
+  }
+  historyIndex = idx;
+  persistHistoryIndex();
+  currentRoute = r;
+}
+function redirectRoute(route, opts = {}) {
+  writeHistory(route, true);
+  renderRoute(route, opts);
+}
+function saveScroll() {
+  scrollByHistoryIndex.set(historyIndex, window.scrollY);
+}
+function renderRoute(route, opts = {}) {
+  const r = normalizeRoute(route);
+  currentRoute = r;
+  currentView = r.view;
+  if (r.view !== "exam") stopTimer();
+  suppressScrollTop = !!opts.fromHistory;
+  try {
+    switch (r.view) {
+      case "math": showMap({ fromRouter: true }); break;
+      case "reading":
+        if (!Reading) redirectRoute({ view: "exam", subject: "reading" }, opts);
+        else showReadingHome({ fromRouter: true });
+        break;
+      case "lesson":
+        if (r.lesson > LESSONS.length) redirectRoute({ view: "math" }, opts);
+        else showLesson(r.lesson - 1, { fromRouter: true });
+        break;
+      case "reading-lesson":
+        if (r.lesson > readingLessons().length) redirectRoute({ view: "reading" }, opts);
+        else showReadingLesson(r.lesson - 1, { fromRouter: true });
+        break;
+      case "movies": showMovies(r.subject, { fromRouter: true }); break;
+      case "movie": {
+        const movie = mathMovies().find((m) => m.id === r.movie);
+        if (!movie) redirectRoute({ view: "movies", subject: "math" }, opts);
+        else showMovie(movie.id, { fromRouter: true });
+        break;
+      }
+      case "exam": enterExamRoute(r, opts); break;
+      case "results": enterResultsRoute(r, opts); break;
+      default: showStart({ fromRouter: true });
+    }
+  } finally {
+    suppressScrollTop = false;
+  }
+  if (opts.fromHistory) {
+    window.scrollTo(0, scrollByHistoryIndex.get(historyIndex) || 0);
+  }
+}
+function isExamActive() {
+  return currentView === "exam" && !!quiz && quiz.active && !quiz.finished;
+}
+/* The chooser is also view=exam (without a mode), so "leaving" means
+   heading anywhere that is not this exact ongoing test. */
+function isOngoingExamRoute(route) {
+  return !!quiz && route.view === "exam" && route.mode === quiz.mode &&
+    (route.benchmark || "") === (quiz.benchmark || "");
+}
+function leaveExam() {
+  saveQuizState();
+  stopTimer();
+  if (quiz) quiz.active = false;
+}
+function navigateTo(route, opts = {}) {
+  const r = normalizeRoute(route);
+  if (confirmDialogOpen && !opts.confirmedLeave) return false;
+  if (sameRoute(currentRoute, r) && !opts.forceRender) {
+    if (opts.replace) writeHistory(r, true);
+    return true;
+  }
+  if (isExamActive() && !isOngoingExamRoute(r) && !opts.confirmedLeave) {
+    confirmLeaveExam().then((ok) => {
+      if (ok) navigateTo(r, { ...opts, confirmedLeave: true });
+    });
+    return false;
+  }
+  saveScroll();
+  if (isExamActive() && !isOngoingExamRoute(r)) leaveExam();
+  writeHistory(r, !!opts.replace);
+  renderRoute(r, opts);
+  return true;
+}
+
+/* ----- leave-exam confirmation (also reused for destructive actions) ----- */
+let confirmDialogOpen = false;
+let confirmDialogResolve = null;
+function confirmDialog({ title, message, confirmLabel, cancelLabel = "Stay",
+  pauseExam = false }) {
+  if (confirmDialogOpen) return Promise.resolve(false);
+  confirmDialogOpen = true;
+  const previouslyFocused = document.activeElement;
+  if (pauseExam && quiz && !quiz.pausedAt) {
+    quiz.pausedAt = Date.now();
+    saveQuizState();
+  }
+  let modal = $("#confirmModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "confirmModal";
+    modal.className = "modal-backdrop";
+    modal.innerHTML = `
+      <div class="modal-card" role="dialog" aria-modal="true"
+          aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmMessage" class="big-text"></p>
+        <div class="btn-row" style="justify-content:center">
+          <button type="button" class="btn" id="confirmStayBtn"></button>
+          <button type="button" class="btn coral" id="confirmLeaveBtn"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+  }
+  $("#confirmTitle", modal).textContent = title;
+  $("#confirmMessage", modal).textContent = message;
+  $("#confirmStayBtn", modal).textContent = cancelLabel;
+  $("#confirmLeaveBtn", modal).textContent = confirmLabel;
+  modal.hidden = false;
+  $("#confirmStayBtn", modal).focus();
+  return new Promise((resolve) => {
+    confirmDialogResolve = resolve;
+    const close = (ok) => {
+      modal.hidden = true;
+      confirmDialogOpen = false;
+      confirmDialogResolve = null;
+      modal.removeEventListener("click", onClick);
+      document.removeEventListener("keydown", onKey);
+      if (!ok && pauseExam && quiz && quiz.pausedAt) {
+        // The clock was paused while deciding; give that time back.
+        quiz.startedAt += Date.now() - quiz.pausedAt;
+        quiz.pausedAt = null;
+        updateTimer();
+        saveQuizState();
+      }
+      if (previouslyFocused && previouslyFocused.focus) previouslyFocused.focus();
+      resolve(ok);
+    };
+    const onClick = (e) => {
+      if (e.target.closest("#confirmLeaveBtn")) close(true);
+      else if (e.target.closest("#confirmStayBtn") || e.target === modal) close(false);
+    };
+    const onKey = (e) => { if (e.key === "Escape") close(false); };
+    modal.addEventListener("click", onClick);
+    document.addEventListener("keydown", onKey);
+  });
+}
+function confirmLeaveExam() {
+  const title = EXAM_MODES[quiz.mode] ? EXAM_MODES[quiz.mode].title : "test";
+  const answered = quiz.questions
+    .filter((q, i) => isAnswered(q, quiz.answers[i])).length;
+  return confirmDialog({
+    title: "Leave the test? ⏸",
+    message: `Your ${title} is saved automatically — ${answered} of ` +
+      `${quiz.total} answered, on question ${quiz.current + 1}. ` +
+      `You can resume it exactly here, but the test will pause until you do.`,
+    confirmLabel: "Pause & leave",
+    cancelLabel: "Keep going",
+    pauseExam: true,
+  });
+}
+
+/* ----- exam clock: exactly one interval, deduped text -----
+   The old code created a new interval on every renderQuizShell() and
+   only ever cleared the latest one. Leaving via the brand button
+   never stopped it, so resuming/starting another test left two
+   intervals writing different remaining times into #timer in turn —
+   the visible flicker. One owned interval + write-only-on-change
+   fixes it at the root. */
+let examTimerId = null;
+let lastExamAutosaveAt = 0;
+function stopTimer() {
+  if (examTimerId) clearInterval(examTimerId);
+  examTimerId = null;
+  if (quiz) quiz.timerId = null;
+}
+function elapsedSeconds() {
+  if (!quiz) return 0;
+  const end = quiz.pausedAt || Date.now();
+  return Math.max(0, Math.floor((end - quiz.startedAt) / 1000));
+}
+function timerText() {
+  const limit = EXAM_MODES[quiz.mode].timeLimit;
+  const elapsed = elapsedSeconds();
+  if (!limit) return `⏱ ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+  const left = Math.max(0, limit - elapsed);
+  return `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
+}
+function updateTimer(allowFinish = false) {
+  if (!quiz) return;
+  const t = $("#timer");
+  if (t) {
+    const text = timerText();
+    if (t.textContent !== text) t.textContent = text;
+  }
+  const limit = EXAM_MODES[quiz.mode].timeLimit;
+  if (allowFinish && limit && isExamActive() && !confirmDialogOpen &&
+      elapsedSeconds() >= limit) {
+    stopTimer();
+    finishQuiz();
+  }
+}
+function startTimer() {
+  stopTimer();
+  lastExamAutosaveAt = Date.now();
+  updateTimer();
+  examTimerId = setInterval(() => {
+    updateTimer(true);
+    // Autosave elapsed time too, so a refresh/crash mid-question
+    // doesn't hand the time back.
+    if (isExamActive() && Date.now() - lastExamAutosaveAt >= 5000) {
+      lastExamAutosaveAt = Date.now();
+      saveQuizState();
+    }
+  }, 250);
+  if (quiz) quiz.timerId = examTimerId;
+}
+function syncExamRoute() {
+  if (currentView !== "exam" || !quiz || quiz.finished) return;
+  const route = { view: "exam", mode: quiz.mode,
+    benchmark: quiz.benchmark || "", q: quiz.current + 1 };
+  if (!sameRoute(currentRoute, route)) writeHistory(route, true);
+}
+
+function initRouter() {
+  try { window.history.scrollRestoration = "manual"; } catch { /* older browser */ }
+  const stateIndex = window.history.state &&
+    window.history.state.fractionAdventureIndex;
+  if (Number.isInteger(stateIndex)) {
+    historyIndex = stateIndex; // reload / back-forward into a known entry
+  } else {
+    // Fresh document entry (deep link, reload of a pre-router entry):
+    // continue the tab's index sequence instead of restarting at 0,
+    // or Back-delta arithmetic across the reload breaks.
+    let stored = -1;
+    try {
+      stored = Number(sessionStorage.getItem("fractionAdventure.historyIndex"));
+    } catch { /* private mode */ }
+    historyIndex = Number.isFinite(stored) ? stored + 1 : 0;
+  }
+  const route = readRouteFromUrl();
+  writeHistory(route, true); // canonical URL + our history index
+  window.addEventListener("popstate", (e) => {
+    if (suppressPop) { suppressPop = false; return; }
+    const targetRoute = readRouteFromUrl();
+    const targetIndex = e.state && e.state.fractionAdventureIndex;
+    const delta = Number.isInteger(targetIndex) ? targetIndex - historyIndex : -1;
+    if (confirmDialogOpen) {
+      // A confirmation is already deciding this leave; undo the extra
+      // history move instead of stacking a second decision on it.
+      suppressPop = true;
+      setTimeout(() => { suppressPop = false; }, 500);
+      window.history.go(-delta);
+      return;
+    }
+    saveScroll();
+    if (isExamActive() && !isOngoingExamRoute(targetRoute)) {
+      // popstate already moved; cancelling means moving back.
+      const token = ++popGuardToken;
+      confirmLeaveExam().then((ok) => {
+        if (token !== popGuardToken) return;
+        if (ok) {
+          leaveExam();
+          historyIndex = Number.isInteger(targetIndex)
+            ? targetIndex : historyIndex + delta;
+          persistHistoryIndex();
+          renderRoute(targetRoute, { fromHistory: true });
+        } else {
+          suppressPop = true;
+          setTimeout(() => { suppressPop = false; }, 500);
+          window.history.go(-delta);
+        }
+      });
+      return;
+    }
+    historyIndex = Number.isInteger(targetIndex)
+      ? targetIndex : historyIndex + delta;
+    persistHistoryIndex();
+    renderRoute(targetRoute, { fromHistory: true });
+  });
+  window.addEventListener("hashchange", () => {
+    if (!useHashFallback || suppressHashChange) return;
+    const targetRoute = readRouteFromUrl();
+    if (sameRoute(currentRoute, targetRoute)) return;
+    if (isExamActive() && !isOngoingExamRoute(targetRoute)) {
+      confirmLeaveExam().then((ok) => {
+        if (ok) { leaveExam(); renderRoute(targetRoute, { fromHistory: true }); }
+        else {
+          suppressHashChange = true;
+          setTimeout(() => { suppressHashChange = false; }, 100);
+          window.history.forward();
+        }
+      });
+      return;
+    }
+    renderRoute(targetRoute, { fromHistory: true });
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (!isExamActive()) return;
+    saveQuizState();
+    e.preventDefault();
+    e.returnValue = ""; // generic browser prompt; autosave already done
+  });
+  window.addEventListener("pagehide", () => { if (isExamActive()) saveQuizState(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && isExamActive()) saveQuizState();
+  });
+  renderRoute(route);
+}
 
 const choiceLabel = (c) => (Array.isArray(c) ? fracHTML(c[0], c[1]) : c);
 
@@ -4211,10 +4671,10 @@ function giftHTML(id = "giftBanner") {
 
 /* ---------------- start screen, map & lesson shell ---------------- */
 function subjectHome(subject) {
-  if (subject === "reading") showReadingHome();
-  else showMap();
+  navigateTo({ view: subject === "reading" ? "reading" : "math" });
 }
-function showStart() {
+function showStart(opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "start" }, opts); return; }
   const doneCount = LESSONS.filter((_, i) => progress.done[i]).length;
   const savedMode = progress.savedQuiz && EXAM_MODES[progress.savedQuiz.mode];
   const savedNote = (subject) => savedMode && savedMode.subject === subject
@@ -4242,7 +4702,8 @@ function showStart() {
     </section>`;
   scrollTop();
 }
-function showMap() {
+function showMap(opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "math" }, opts); return; }
   const doneCount = LESSONS.filter((_, i) => progress.done[i]).length;
   app.innerHTML = `
     <div class="lesson-head">
@@ -4324,7 +4785,8 @@ function moviesSectionHTML(subject = "math") {
       </button>
     </section>`;
 }
-function showMovies(subject = "math") {
+function showMovies(subject = "math", opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "movies", subject }, opts); return; }
   const movies = mathMovies(subject);
   const meta = MOVIE_SUBJECTS[subject] || MOVIE_SUBJECTS.math;
   app.innerHTML = `
@@ -4358,10 +4820,11 @@ function showMovies(subject = "math") {
     </section>`;
   scrollTop();
 }
-function showMovie(id) {
+function showMovie(id, opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "movie", movie: id }, opts); return; }
   const movie = mathMovies().find((m) => m.id === id);
   const subject = movie ? (movie.subject || "math") : "math";
-  if (!movie) { showMovies(); return; }
+  if (!movie) { redirectRoute({ view: "movies", subject: "math" }); return; }
   const st = movieState(movie.id);
   const resumeAt = !st.watched && st.at > 5 && st.at < movie.duration - 10 ? st.at : 0;
   app.innerHTML = `
@@ -4470,8 +4933,9 @@ const ReadingLessonData = (typeof window !== "undefined" && window.ReadingLesson
 function readingLessons() {
   return ReadingLessonData ? ReadingLessonData.READING_LESSONS : [];
 }
-function showReadingHome() {
-  if (!Reading) { showQuizIntro("reading"); return; } // refresh card
+function showReadingHome(opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "reading" }, opts); return; }
+  if (!Reading) { redirectRoute({ view: "exam", subject: "reading" }); return; } // refresh card
   const lessons = readingLessons();
   const done = progress.readingDone || {};
   const doneCount = lessons.filter((l) => done[l.benchmark]).length;
@@ -4512,9 +4976,12 @@ function showReadingHome() {
   scrollTop();
 }
 
-function showReadingLesson(idx) {
+function showReadingLesson(idx, opts = {}) {
+  if (!opts.fromRouter) {
+    navigateTo({ view: "reading-lesson", lesson: idx + 1 }, opts); return;
+  }
   const lesson = readingLessons()[idx];
-  if (!lesson || !Reading) { showReadingHome(); return; }
+  if (!lesson || !Reading) { redirectRoute({ view: "reading" }); return; }
   let step = 0;               // 0..steps.length-1, then mission
   let solved = false;
   let wrongPicks = new Set();
@@ -4691,7 +5158,8 @@ function showReadingLesson(idx) {
   render();
 }
 
-function showLesson(idx) {
+function showLesson(idx, opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "lesson", lesson: idx + 1 }, opts); return; }
   const lesson = LESSONS[idx];
   app.innerHTML = `
     <section class="lesson">
@@ -4713,7 +5181,7 @@ function showLesson(idx) {
     const next = idx + 1 < LESSONS.length
       ? `<button type="button" class="btn" id="nextBtn">Next mission: ${LESSONS[idx + 1].title} ➜</button>`
       : `<button type="button" class="btn grape" id="nextBtn">🎓 Take the FAST PM3 Practice!</button>`;
-    $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">${subject === "reading" ? "Back to Reading 📖" : "Back to map 🗺️"}</button>`;
+    $("#lessonNext").innerHTML = `${next}<button type="button" class="btn ghost" id="mapBtn">Back to map 🗺️</button>`;
     $("#nextBtn").addEventListener("click", () =>
       idx + 1 < LESSONS.length ? showLesson(idx + 1) : showQuizIntro());
     $("#mapBtn").addEventListener("click", showMap);
@@ -4803,7 +5271,8 @@ function parentPanelHTML(subject = "math") {
     </tbody></table>
     <p><small>Weakest benchmarks first (at least 2 attempts). Drills are 5 untimed questions on one benchmark.</small></p></div>`;
 }
-function showQuizIntro(subject = "math") {
+function showQuizIntro(subject = "math", opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "exam", subject }, opts); return; }
   if (subject === "reading" && !Reading) {
     // reading.js failed to load (e.g. clicked during a deploy). Say so
     // instead of throwing and leaving dead tiles behind.
@@ -4820,9 +5289,10 @@ function showQuizIntro(subject = "math") {
     scrollTop();
     return;
   }
-  const savedMode = progress.savedQuiz && EXAM_MODES[progress.savedQuiz.mode];
-  if (progress.savedQuiz && !savedMode) { progress.savedQuiz = null; store.save(progress); }
-  const saved = savedMode && savedMode.subject === subject ? progress.savedQuiz : null;
+  const savedQuiz = normalizeSavedQuiz(progress.savedQuiz);
+  if (progress.savedQuiz && !savedQuiz) { progress.savedQuiz = null; store.save(progress); }
+  const saved = savedQuiz && EXAM_MODES[savedQuiz.mode].subject === subject
+    ? savedQuiz : null;
   const modes = subject === "reading" ? ["readingPractice", "reading"] : ["fractions", "full"];
   const drillMode = subject === "reading" ? "readingDrill" : "drill";
   const benchmarks = subject === "reading"
@@ -4882,44 +5352,167 @@ function showQuizIntro(subject = "math") {
   if (resumeBtn) resumeBtn.addEventListener("click", () => { saveName(); resumeQuiz(); });
   const discardBtn = $("#discardBtn");
   if (discardBtn) discardBtn.addEventListener("click", () => {
-    progress.savedQuiz = null; store.save(progress); showQuizIntro(subject);
+    confirmDialog({
+      title: "Discard the saved test? 🗑️",
+      message: `The saved ${EXAM_MODES[saved.mode].title} ` +
+        `(question ${saved.current + 1} of ${saved.total}) will be deleted. ` +
+        `This cannot be undone.`,
+      confirmLabel: "Discard it",
+      cancelLabel: "Keep it",
+    }).then((ok) => {
+      if (!ok) return;
+      progress.savedQuiz = null; store.save(progress);
+      showQuizIntro(subject, { replace: true, forceRender: true });
+    });
   });
   scrollTop();
 }
+/* Autosave: the whole ongoing test (questions generated so far,
+   answers, flags, adaptive state, current question, elapsed time)
+   is written to localStorage on every answer, every question
+   change, every flag, every 5 seconds of clock time, and on
+   pagehide/visibility-hidden/beforeunload. Refreshing, closing
+   the tab, or navigating away and back therefore resumes the
+   exact test — drills included. */
+function stripPassages(questions) {
+  // Passage texts are rehydrated from the bank on resume instead of
+  // being duplicated into localStorage for every question.
+  return questions.map((q) => q.passage
+    ? { ...q, passage: { setId: q.passage.setId, title: q.passage.title, genre: q.passage.genre } }
+    : q);
+}
 function saveQuizState() {
-  if (!quiz || quiz.mode === "drill" || quiz.mode === "readingDrill") return;
+  if (!quiz || quiz.finished) return false;
   progress.savedQuiz = {
-    mode: quiz.mode, slots: quiz.slots, total: quiz.total,
-    // Passage texts are rehydrated from the bank on resume instead of
-    // being duplicated into localStorage for every question.
-    questions: quiz.questions.map((q) => q.passage
-      ? { ...q, passage: { setId: q.passage.setId, title: q.passage.title, genre: q.passage.genre } }
-      : q),
+    version: 2,
+    mode: quiz.mode, benchmark: quiz.benchmark || null,
+    slots: quiz.slots, total: quiz.total,
+    questions: stripPassages(quiz.questions),
     answers: quiz.answers, flags: quiz.flags,
     adapted: [...quiz.adapted], theta: quiz.theta, startTheta: quiz.startTheta,
     readingState: quiz.readingState || null,
     setBoundaries: quiz.setBoundaries || null,
-    current: quiz.current, elapsed: Math.round((Date.now() - quiz.startedAt) / 1000),
+    current: quiz.current, elapsed: elapsedSeconds(),
+    savedAt: Date.now(),
   };
-  store.save(progress);
+  return store.save(progress);
 }
-function resumeQuiz() {
-  const saved = progress.savedQuiz;
-  if (!saved) return;
-  quiz = { ...saved, adapted: new Set(saved.adapted),
-    startedAt: Date.now() - saved.elapsed * 1000, timerId: null };
+function normalizeSavedQuiz(saved) {
+  if (!saved || !EXAM_MODES[saved.mode]) return null;
+  const total = Math.floor(Number(saved.total));
+  if (!Number.isFinite(total) || total < 1) return null;
+  if (!Array.isArray(saved.questions) || !saved.questions.length ||
+      saved.questions.length > total ||
+      !saved.questions.every((q) => q && typeof q.prompt === "string")) return null;
+  const answers = Array.isArray(saved.answers) ? saved.answers.slice(0, total) : [];
+  while (answers.length < total) answers.push(null);
+  const flags = Array.isArray(saved.flags) ? saved.flags.slice(0, total) : [];
+  while (flags.length < total) flags.push(false);
+  const current = Math.max(0, Math.min(saved.questions.length - 1,
+    Math.floor(Number(saved.current)) || 0));
+  const elapsed = Number(saved.elapsed);
+  return {
+    ...saved,
+    benchmark: saved.benchmark || null,
+    total, answers, flags: flags.map(Boolean), current,
+    elapsed: Number.isFinite(elapsed) && elapsed > 0 ? Math.floor(elapsed) : 0,
+    adapted: Array.isArray(saved.adapted) ? saved.adapted : [],
+    theta: Number.isFinite(saved.theta) ? saved.theta : 203,
+    startTheta: Number.isFinite(saved.startTheta) ? saved.startTheta : 203,
+    slots: Array.isArray(saved.slots) ? saved.slots : null,
+    readingState: saved.readingState || null,
+    setBoundaries: Array.isArray(saved.setBoundaries) ? saved.setBoundaries : null,
+  };
+}
+function resumeQuiz(opts = {}) {
+  const saved = normalizeSavedQuiz(progress.savedQuiz);
+  if (!saved) {
+    if (progress.savedQuiz) { progress.savedQuiz = null; store.save(progress); }
+    return false;
+  }
+  if (isReadingMode(saved.mode) && !Reading) {
+    showQuizIntro("reading", { replace: true, forceRender: true });
+    return false;
+  }
+  quiz = { ...saved,
+    questions: saved.questions.map((q) => ({ ...q })),
+    answers: [...saved.answers], flags: [...saved.flags],
+    adapted: new Set(saved.adapted),
+    startedAt: Date.now() - saved.elapsed * 1000,
+    pausedAt: null, active: true, finished: false, timerId: null };
+  if (opts.q) {
+    quiz.current = Math.max(0, Math.min(quiz.questions.length - 1, opts.q - 1));
+  }
   for (const q of quiz.questions) {
     if (q.passage && !q.passage.texts) {
-      const set = Reading.READING_SETS.find((s) => s.id === q.passage.setId);
-      if (set) q.passage = { setId: set.id, title: set.title, genre: set.genre, texts: set.texts };
+      const set = Reading && Reading.READING_SETS.find((x) => x.id === q.passage.setId);
+      if (!set) { // bank changed under a saved test: don't render broken
+        progress.savedQuiz = null; store.save(progress); quiz = null;
+        showQuizIntro("reading", { replace: true, forceRender: true });
+        return false;
+      }
+      q.passage = { setId: set.id, title: set.title, genre: set.genre, texts: set.texts };
     }
   }
-  renderQuizShell();
+  if (opts.fromRouter) renderQuizShell();
+  else navigateTo({ view: "exam", mode: quiz.mode,
+    benchmark: quiz.benchmark || "", q: quiz.current + 1 },
+    { forceRender: true, replace: !!opts.replace });
+  return true;
+}
+function enterExamRoute(route, opts = {}) {
+  if (!EXAM_MODES[route.mode]) {
+    showQuizIntro(route.subject || "math", { fromRouter: true });
+    return;
+  }
+  const subject = EXAM_MODES[route.mode].subject;
+  if (subject === "reading" && !Reading) {
+    showQuizIntro("reading", { fromRouter: true });
+    return;
+  }
+  if (quiz && quiz.active && !quiz.finished && quiz.mode === route.mode &&
+      (quiz.benchmark || "") === (route.benchmark || "")) {
+    quiz.current = Math.max(0, Math.min(quiz.questions.length - 1, route.q - 1));
+    renderQuizShell();
+    return;
+  }
+  const saved = normalizeSavedQuiz(progress.savedQuiz);
+  if (saved && saved.mode === route.mode &&
+      (saved.benchmark || "") === (route.benchmark || "")) {
+    resumeQuiz({ fromRouter: true, q: route.q });
+    return;
+  }
+  // Deep link to a test that is not saved on this device (or a
+  // different test is saved): land on the chooser instead of
+  // inventing a test or clobbering the saved one.
+  redirectRoute({ view: "exam", subject }, opts);
 }
 const READING_SLOT_SIZES = { A: 10, B: 9, C: 10, D: 9 };
 
 function startQuiz(mode = "fractions", opts = {}) {
+  if (!EXAM_MODES[mode]) return;
+  if (isExamActive() && !opts.confirmedLeave) {
+    confirmLeaveExam().then((ok) => {
+      if (ok) startQuiz(mode, { ...opts, confirmedLeave: true, confirmedDiscard: true });
+    });
+    return;
+  }
+  const saved = normalizeSavedQuiz(progress.savedQuiz);
+  if (saved && !opts.confirmedDiscard) {
+    confirmDialog({
+      title: "Start a new test? 📝",
+      message: `A saved ${EXAM_MODES[saved.mode].title} is in progress ` +
+        `(question ${saved.current + 1} of ${saved.total}). Starting a new ` +
+        `test will discard it.`,
+      confirmLabel: "Discard & start new",
+      cancelLabel: "Keep saved test",
+    }).then((ok) => {
+      if (ok) startQuiz(mode, { ...opts, confirmedDiscard: true });
+    });
+    return;
+  }
   const reading = isReadingMode(mode);
+  if (reading && !Reading) { showQuizIntro("reading"); return; }
   const history = (progress.examHistory || [])
     .filter((h) => h.mode === (reading ? "reading" : "full"));
   const startTheta = history.length ? history[history.length - 1].estimatedScale
@@ -4936,7 +5529,8 @@ function startQuiz(mode = "fractions", opts = {}) {
       setBoundaries: [first.questions.length],
       answers: Array(total).fill(null), flags: Array(total).fill(false),
       adapted: new Set(), theta: startTheta, startTheta,
-      current: 0, startedAt: Date.now(), timerId: null };
+      current: 0, startedAt: Date.now(), pausedAt: null,
+      active: true, finished: false, timerId: null };
   } else if (mode === "readingDrill") {
     const questions = Reading.generateReadingDrill(rng, opts.benchmark, seenTypeCounts());
     quiz = { mode, benchmark: opts.benchmark || null, slots: null,
@@ -4944,7 +5538,8 @@ function startQuiz(mode = "fractions", opts = {}) {
       answers: Array(questions.length).fill(null),
       flags: Array(questions.length).fill(false),
       adapted: new Set(), theta: startTheta, startTheta,
-      current: 0, startedAt: Date.now(), timerId: null };
+      current: 0, startedAt: Date.now(), pausedAt: null,
+      active: true, finished: false, timerId: null };
   } else {
     const slots = examSlots(rng, mode, { seen: seenTypeCounts(), benchmark: opts.benchmark });
     quiz = { mode, benchmark: opts.benchmark || null, slots, total: slots.length,
@@ -4952,20 +5547,27 @@ function startQuiz(mode = "fractions", opts = {}) {
       answers: Array(slots.length).fill(null),
       flags: Array(slots.length).fill(false),
       adapted: new Set(), theta: startTheta, startTheta,
-      current: 0, startedAt: Date.now(), timerId: null };
+      current: 0, startedAt: Date.now(), pausedAt: null,
+      active: true, finished: false, timerId: null };
   }
   progress.savedQuiz = null;
-  renderQuizShell();
+  saveQuizState(); // autosaved from question 1, before any answer
+  navigateTo({ view: "exam", mode: quiz.mode,
+    benchmark: quiz.benchmark || "", q: 1 },
+    { forceRender: true, confirmedLeave: true, replace: !!opts.replaceRoute });
 }
 function renderQuizShell() {
   const mode = quiz.mode;
+  currentView = "exam";
+  quiz.active = true;
+  quiz.finished = false;
   trySubmit.warned = false;
   app.innerHTML = `
     <section class="lesson">
       <div class="lesson-head">
         <button type="button" class="back-btn" id="quitBtn">⏸ Pause &amp; save</button>
         <h1>${EXAM_MODES[mode].icon} ${EXAM_MODES[mode].title}${quiz.benchmark ? ` — ${quiz.benchmark}` : ""}</h1>
-        <span class="timer" id="timer">⏱ 0:00</span>
+        <span class="timer" id="timer">${timerText()}</span>
       </div>
       <div class="card exam-card">
         <div class="quiz-top">
@@ -4983,7 +5585,10 @@ function renderQuizShell() {
         <div id="submitWarn"></div>
       </div>
     </section>`;
-  $("#quitBtn").addEventListener("click", () => { saveQuizState(); stopTimer(); subjectHome(EXAM_MODES[quiz.mode].subject); });
+  // Leaving asks first (navigateTo guard); the test is autosaved
+  // either way and Back returns straight into it.
+  $("#quitBtn").addEventListener("click", () =>
+    subjectHome(EXAM_MODES[quiz.mode].subject));
   $("#prevBtn").addEventListener("click", () => { if (quiz.current > 0) { quiz.current--; drawQuestion(); } });
   $("#nextBtn").addEventListener("click", () => {
     const q = quiz.questions[quiz.current];
@@ -4991,7 +5596,7 @@ function renderQuizShell() {
       // Free movement inside a passage set; every item in the set must
       // be answered before the next set unlocks (like the real CAT).
       if (quiz.current < quiz.questions.length - 1) {
-        quiz.current++; drawQuestion(); saveQuizState(); return;
+        quiz.current++; drawQuestion(); return;
       }
       if (quiz.current >= quiz.total - 1) return;
       const setStart = quiz.setBoundaries.length > 1
@@ -5021,7 +5626,7 @@ function renderQuizShell() {
         quiz.questions.push(...next.questions);
         quiz.setBoundaries.push(quiz.questions.length);
       }
-      quiz.current++; drawQuestion(); saveQuizState();
+      quiz.current++; drawQuestion();
       return;
     }
     if (!isAnswered(q, quiz.answers[quiz.current])) {
@@ -5046,27 +5651,16 @@ function renderQuizShell() {
         difficultyForTheta(quiz.theta)));
     }
     if (quiz.current < quiz.total - 1) { quiz.current++; drawQuestion(); }
-    saveQuizState();
+    else saveQuizState();
   });
   $("#flagBtn").addEventListener("click", () => {
-    quiz.flags[quiz.current] = !quiz.flags[quiz.current]; drawQuestion(); saveQuizState();
+    quiz.flags[quiz.current] = !quiz.flags[quiz.current]; drawQuestion();
   });
   $("#submitBtn").addEventListener("click", trySubmit);
-  const limit = EXAM_MODES[mode].timeLimit;
-  quiz.timerId = setInterval(() => {
-    const elapsed = Math.floor((Date.now() - quiz.startedAt) / 1000);
-    const t = $("#timer");
-    if (limit) {
-      const left = Math.max(0, limit - elapsed);
-      if (t) t.textContent = `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
-      if (left <= 0) { stopTimer(); finishQuiz(); }
-    } else if (t) {
-      t.textContent = `⏱ ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
-    }
-  }, 500);
-  drawQuestion(); scrollTop();
+  drawQuestion(); // also autosaves + syncs the q= param
+  startTimer();   // single owned interval; see router section
+  scrollTop();
 }
-const stopTimer = () => { if (quiz && quiz.timerId) clearInterval(quiz.timerId); };
 
 function plotLineHTML(q, answer) {
   const { d, max } = q.plot;
@@ -5250,14 +5844,16 @@ function drawQuestion() {
     quiz.current = +dot.dataset.q; drawQuestion();
   }));
   bindQuestionInputs(q);
+  saveQuizState();
+  syncExamRoute();
 }
 
 function setAnswer(value, redraw = true) {
   quiz.answers[quiz.current] = value;
-  saveQuizState();
   beep(620, .07);
-  if (redraw) drawQuestion();
+  if (redraw) drawQuestion(); // drawQuestion autosaves
   else { // refresh dots/progress without stealing focus from an input
+    saveQuizState();
     const total = quiz.total;
     const answered = quiz.questions.filter((qq, i) => isAnswered(qq, quiz.answers[i])).length;
     $("#progressFill").style.width = `${(answered / total) * 100}%`;
@@ -5645,9 +6241,46 @@ function reportHTML({ score, total, seconds, estimatedScale, estimateSd, history
   </div>`;
 }
 
+/* Last finished test, kept separately from progress so results are
+   a real deep-linkable view: Back/Forward and refresh re-render the
+   report from this snapshot without re-awarding stars or history. */
+let lastResultSnapshot = null;
+function loadLastResult() {
+  if (lastResultSnapshot) return lastResultSnapshot;
+  try {
+    const parsed = JSON.parse(localStorage.getItem("fractionAdventure.lastResult.v1"));
+    if (parsed && EXAM_MODES[parsed.mode] && Array.isArray(parsed.questions) &&
+        Array.isArray(parsed.answers)) lastResultSnapshot = parsed;
+  } catch { /* no snapshot */ }
+  return lastResultSnapshot;
+}
+function saveLastResult(snapshot) {
+  lastResultSnapshot = snapshot;
+  try {
+    localStorage.setItem("fractionAdventure.lastResult.v1", JSON.stringify(snapshot));
+  } catch { /* quota/private mode: in-memory copy still serves Back/Forward */ }
+}
+function enterResultsRoute(route, opts = {}) {
+  const snapshot = loadLastResult();
+  if (snapshot && (!route.mode || route.mode === snapshot.mode) &&
+      (snapshot.benchmark || "") === (route.benchmark || "")) {
+    if (!route.mode) {
+      writeHistory({ view: "results", mode: snapshot.mode,
+        benchmark: snapshot.benchmark || "" }, true);
+    }
+    renderResults(snapshot);
+    return;
+  }
+  const subject = EXAM_MODES[route.mode] ? EXAM_MODES[route.mode].subject : "math";
+  redirectRoute({ view: "exam", subject }, opts);
+}
+
 function finishQuiz() {
+  if (!quiz || quiz.finished) return;
   stopTimer();
-  const seconds = Math.round((Date.now() - quiz.startedAt) / 1000);
+  quiz.finished = true;
+  quiz.active = false;
+  const seconds = elapsedSeconds();
   const total = quiz.total;
   const itemPoints = quiz.questions.map((q, i) => pointsFor(q, quiz.answers[i]));
   const score = itemPoints.reduce((sum, p) => sum + p.earned, 0);
@@ -5695,6 +6328,38 @@ function finishQuiz() {
   awardStars(score + (perfect ? 10 : 0));
   if (perfect) { confetti(220); soundGood(); setTimeout(() => confetti(140), 700); }
   else if (score / possible >= 0.7) { confetti(140); soundGood(); }
+  saveLastResult({
+    version: 1, mode: quiz.mode, benchmark: quiz.benchmark || null,
+    total, questions: stripPassages(quiz.questions),
+    answers: quiz.answers, flags: quiz.flags,
+    score, possible, correctCount, perfect,
+    estimatedScale, estimateSd: estimate.sd, level, showsEstimate,
+    seconds, history: progress.examHistory, finishedAt: Date.now(),
+  });
+  // Replace (not push) the exam entry: Back from results goes to
+  // wherever the test was started from, Forward returns here.
+  navigateTo({ view: "results", mode: quiz.mode,
+    benchmark: quiz.benchmark || "" },
+    { replace: true, forceRender: true, confirmedLeave: true });
+}
+function renderResults(snapshot) {
+  currentView = "results";
+  const { score, possible, perfect, level, showsEstimate, seconds,
+    estimatedScale } = snapshot;
+  const subject = EXAM_MODES[snapshot.mode].subject;
+  quiz = { mode: snapshot.mode, benchmark: snapshot.benchmark || null,
+    total: snapshot.total,
+    questions: snapshot.questions.map((q) => {
+      if (!q.passage || q.passage.texts || !Reading) return { ...q };
+      const set = Reading.READING_SETS.find((x) => x.id === q.passage.setId);
+      return set ? { ...q, passage: { setId: set.id, title: set.title,
+        genre: set.genre, texts: set.texts } } : { ...q };
+    }),
+    answers: snapshot.answers, flags: snapshot.flags || [],
+    current: 0, startedAt: Date.now() - seconds * 1000, pausedAt: null,
+    active: false, finished: true, timerId: null,
+    theta: estimatedScale, startTheta: estimatedScale,
+    adapted: new Set(), slots: null, readingState: null, setBoundaries: null };
   const stars = score / possible >= 0.9 ? "⭐⭐⭐" : score / possible >= 0.7 ? "⭐⭐" : score / possible >= 0.45 ? "⭐" : "🌱";
   const cheer = perfect ? "PERFECT SCORE! Every single question! You unlocked the mystery gift! 🎁👑"
     : !showsEstimate ? "Good practice! Check the review below for what to work on next 💪"
@@ -5736,7 +6401,7 @@ function finishQuiz() {
         </div>
       </div>
       <div class="card report-card">
-        ${reportHTML({ score, total: possible, seconds, estimatedScale, estimateSd: estimate.sd, history: progress.examHistory })}
+        ${reportHTML({ score, total: possible, seconds, estimatedScale, estimateSd: snapshot.estimateSd, history: snapshot.history || progress.examHistory })}
       </div>
       <div class="card no-print">
         <h2>🔍 Review every question</h2>
@@ -5774,7 +6439,7 @@ function finishQuiz() {
   scrollTop();
 }
 
-$("#brandBtn").addEventListener("click", showStart);
+$("#brandBtn").addEventListener("click", () => showStart());
 app.addEventListener("click", navClick);
-showStart();
+initRouter();
 }

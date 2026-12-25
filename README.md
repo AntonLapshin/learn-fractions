@@ -246,6 +246,17 @@ sample items.
   (clickable pizza slices, hopping bunny, confetti, star bank).
 - Progress (finished missions, stars, best quiz score) is saved in
   `localStorage` on the device.
+- Every view is a deep link (`?view=lesson&lesson=3`,
+  `?view=movie&movie=…`, `?view=exam&mode=full&q=12`), so browser
+  Back/Forward move between views. URL state follows
+  [use-state-in-url](https://github.com/AntonLapshin/use-state-in-url)
+  (typed params, defaults omitted); since that package is a React
+  hook and this app is vanilla, its framework-agnostic core is
+  vendored as `url-state.js`.
+- An ongoing test autosaves on every answer and question change
+  (plus every few seconds and on tab hide/close). Leaving mid-test
+  asks first; refreshing or coming Back resumes the exact question
+  with answers, flags, adaptive state, and elapsed time intact.
 - Optional generated sound effects (off by default, toggle top-right).
 - Keyboard accessible (focus rings, Enter/Space on pizza slices),
   screen-reader announcements for feedback, and
@@ -265,11 +276,13 @@ sample items.
 | `reading.js` | FAST Reading passage bank, blueprint assembly, reading scale |
 | `reading-lessons.js` | 13 interactive reading lessons, one per benchmark |
 | `movies.js` | Math Movies catalog (add a video = one entry) |
+| `url-state.js` | Deep-link URL state (vanilla adapter of use-state-in-url) |
 | `videos/` | Movie `.mp4` files and posters |
 | `docs/FAST-Grade-3-Reading-Research.md` | Reading research and build plan |
 | `tests/quiz.test.js` | Node tests for the math quiz generator |
 | `tests/reading.test.js` | Node tests for the reading bank and assembly |
 | `tests/movies.test.js` | Math Movies catalog integrity (files exist, chapters sane) |
+| `tests/url-state.test.js` | Deep-link param parsing, defaults, batch updates |
 
 ## Tests
 
