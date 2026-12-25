@@ -4281,11 +4281,16 @@ function showMap() {
   scrollTop();
 }
 
-/* ---------------- math movies ---------------- */
+/* ---------------- movies (Math + Reading libraries) ---------------- */
 const MovieData = (typeof window !== "undefined" && window.MathMovies) || null;
-function mathMovies() {
-  return MovieData ? MovieData.MATH_MOVIES : [];
+function mathMovies(subject) {
+  const all = MovieData ? MovieData.MATH_MOVIES : [];
+  return subject ? all.filter((m) => (m.subject || "math") === subject) : all;
 }
+const MOVIE_SUBJECTS = {
+  math: { label: "Math", icon: "🍕", home: "map" },
+  reading: { label: "Reading", icon: "📖", home: "reading" },
+};
 function movieState(id) {
   progress.movies = progress.movies || {};
   return progress.movies[id] || {};
@@ -4294,17 +4299,19 @@ function fmtDuration(sec) {
   const m = Math.floor(sec / 60), r = Math.round(sec % 60);
   return `${m}:${String(r).padStart(2, "0")}`;
 }
-/* The dedicated Math Movies section on the Math map. Hidden entirely
-   if movies.js failed to load, so a bad deploy can never brick the map. */
-function moviesSectionHTML() {
-  const movies = mathMovies();
+/* The dedicated Movies section on a subject home (Math map / Reading
+   home). Hidden entirely if movies.js failed to load or the subject has
+   no movies yet, so a bad deploy can never brick navigation. */
+function moviesSectionHTML(subject = "math") {
+  const movies = mathMovies(subject);
+  const meta = MOVIE_SUBJECTS[subject] || MOVIE_SUBJECTS.math;
   if (!movies.length) return "";
   const watched = movies.filter((m) => movieState(m.id).watched).length;
   const latest = movies[movies.length - 1];
   return `
-    <h2 class="map-group">🎬 Math Movies</h2>
+    <h2 class="map-group">🎬 ${meta.label} Movies</h2>
     <section class="map">
-      <button type="button" class="level-card movie-entry" data-movies="1">
+      <button type="button" class="level-card movie-entry" data-movies="${subject}">
         <span class="movie-entry-text">
           <span class="num">🎬</span>
           <h2>Watch &amp; Learn</h2>
@@ -4317,16 +4324,17 @@ function moviesSectionHTML() {
       </button>
     </section>`;
 }
-function showMovies() {
-  const movies = mathMovies();
+function showMovies(subject = "math") {
+  const movies = mathMovies(subject);
+  const meta = MOVIE_SUBJECTS[subject] || MOVIE_SUBJECTS.math;
   app.innerHTML = `
     <div class="lesson-head">
-      <button type="button" class="back-btn" data-nav="map">🍕 Math</button>
-      <h1>🎬 Math Movies</h1>
+      <button type="button" class="back-btn" data-nav="${meta.home}">${meta.icon} ${meta.label}</button>
+      <h1>🎬 ${meta.label} Movies</h1>
     </div>
     <section class="hero">
       <p>Pick a movie, press play, and say the answers out loud when it asks.
-      Each one shows a trick slowly — then you try it in the missions.</p>
+      Each one shows a trick slowly — then you try it in the ${subject === "reading" ? "quests" : "missions"}.</p>
     </section>
     <section class="map movie-grid">
       ${movies.map((m, i) => {
@@ -4342,7 +4350,7 @@ function showMovies() {
             ${st.watched ? `<span class="movie-watched" title="Watched">⭐ Watched</span>`
               : resume ? `<span class="movie-watched resume" title="Keep watching">⏸ ${fmtDuration(st.at)} in</span>` : ""}
           </span>
-          <span class="movie-topic">${escapeHTML(m.topic || "Math")}</span>
+          <span class="movie-topic">${escapeHTML(m.topic || meta.label)}</span>
           <h2>${escapeHTML(m.title)}</h2>
           <p>${escapeHTML(m.blurb)}</p>
         </button>`;
@@ -4352,12 +4360,13 @@ function showMovies() {
 }
 function showMovie(id) {
   const movie = mathMovies().find((m) => m.id === id);
+  const subject = movie ? (movie.subject || "math") : "math";
   if (!movie) { showMovies(); return; }
   const st = movieState(movie.id);
   const resumeAt = !st.watched && st.at > 5 && st.at < movie.duration - 10 ? st.at : 0;
   app.innerHTML = `
     <div class="lesson-head">
-      <button type="button" class="back-btn" data-nav="movies">🎬 Movies</button>
+      <button type="button" class="back-btn" data-nav="movies-${subject}">🎬 Movies</button>
       <h1>${movie.icon || "🎬"} ${escapeHTML(movie.title)}</h1>
     </div>
     <section class="card movie-player-card">
@@ -4379,6 +4388,10 @@ function showMovie(id) {
       ${Number.isInteger(movie.practiceLesson) && LESSONS[movie.practiceLesson] ? `
       <button type="button" class="btn coral" data-lesson="${movie.practiceLesson}">
         🎯 Now practice it: ${escapeHTML(LESSONS[movie.practiceLesson].title)}
+      </button>` : ""}
+      ${Number.isInteger(movie.practiceReadingLesson) && readingLessons()[movie.practiceReadingLesson] ? `
+      <button type="button" class="btn coral" data-reading-lesson="${movie.practiceReadingLesson}">
+        🎯 Now practice it: ${escapeHTML(readingLessons()[movie.practiceReadingLesson].title)}
       </button>` : ""}
     </section>`;
   scrollTop();
@@ -4436,11 +4449,12 @@ function navClick(e) {
     const movie = e.target.closest("[data-movie]");
     if (nav) {
       if (nav.dataset.nav === "map") showMap();
-      else if (nav.dataset.nav === "movies") showMovies();
+      else if (nav.dataset.nav === "reading") showReadingHome();
+      else if (nav.dataset.nav.startsWith("movies-")) showMovies(nav.dataset.nav.slice(7));
       else showStart();
     }
     else if (movie) showMovie(movie.dataset.movie);
-    else if (movies) showMovies();
+    else if (movies) showMovies(movies.dataset.movies);
     else if (subject) subjectHome(subject.dataset.subject);
     else if (readingLesson) showReadingLesson(+readingLesson.dataset.readingLesson);
     else if (lesson) showLesson(+lesson.dataset.lesson);
@@ -4472,6 +4486,7 @@ function showReadingHome() {
       ${doneCount ? `You've finished <strong>${doneCount} of ${lessons.length}</strong> quests. Keep going!` : "Start with Quest 1, or jump to any skill you like."}</p>
     </section>
     ${giftHTML()}
+    ${moviesSectionHTML("reading")}
     ${Reading.READING_CATEGORIES.map((cat) => `
     <h2 class="map-group">${cat}</h2>
     <section class="map">

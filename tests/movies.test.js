@@ -17,6 +17,7 @@ test("math movies catalog: unique ids, complete entries", () => {
       assert.ok(m[field], `${m.id} has ${field}`);
     assert.ok(Number.isFinite(m.duration) && m.duration > 30, `${m.id} duration sane`);
     assert.ok(Array.isArray(m.tricks) && m.tricks.length >= 1, `${m.id} lists its tricks`);
+    assert.ok(["math", "reading"].includes(m.subject || "math"), `${m.id} subject is math or reading`);
   }
 });
 

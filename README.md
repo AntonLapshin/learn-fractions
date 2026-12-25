@@ -85,6 +85,14 @@ movie links to the mission where you practice the same trick.
    (undo it / solve a second way), and circle sneaky trap words
    (NOT, each, left). Doubt is a superpower.
 
+The Reading home has the same section as **🎬 Reading Movies**:
+
+1. **📖 Reading Detective: Prove It With Evidence** (4:30) — read the
+   question first, point to the exact words that prove the answer,
+   cross out choices the text never said (and true answers to the
+   wrong question), word-clue swap tests, and the whole-story check
+   for theme. If you can point to it, you can prove it.
+
 To add a movie: drop the `.mp4` and a poster `.jpg` into `videos/`,
 then append one entry to the catalog in `movies.js`. The library,
 player, badges and deploy checks all read from that catalog.
