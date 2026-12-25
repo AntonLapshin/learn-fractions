@@ -65,6 +65,33 @@ const MATH_MOVIES = [
     ],
     practiceLesson: 4, // "Which Is Bigger?" mission index
   },
+  {
+    id: "test-detective-check-before-you-click",
+    icon: "🔍",
+    color: "c-grape",
+    topic: "Test Skills",
+    title: "Test Detective: Check It Before You Click It",
+    blurb: "Five detective moves for any test: cover the answers and solve first, size-check, cross out the silly ones, check backwards, and circle sneaky words.",
+    src: "videos/test-detective-check-before-you-click.mp4",
+    poster: "videos/test-detective-check-before-you-click.jpg",
+    duration: 256,
+    tricks: [
+      "Cover the answers, solve it yourself first",
+      "Size-check and cross out the silly ones",
+      "Check backwards — doubt is a superpower",
+    ],
+    chapters: [
+      { at: 0, label: "Start" },
+      { at: 7, label: "Cover and solve" },
+      { at: 41, label: "The size check" },
+      { at: 70, label: "Cross out silly ones" },
+      { at: 102, label: "Check backwards" },
+      { at: 144, label: "Trap-word glasses" },
+      { at: 177, label: "Your turn, detective" },
+      { at: 237, label: "The detective kit" },
+    ],
+    practiceLesson: 23, // "FAST Format Training" mission index
+  },
 ];
 
 const MathMovies = { MATH_MOVIES };

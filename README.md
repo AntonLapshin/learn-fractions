@@ -79,6 +79,12 @@ movie links to the mission where you practice the same trick.
    matches, check against one half — plus the missing-piece secret
    weapon for fractions that are almost a whole.
 
+3. **🔍 Test Detective: Check It Before You Click It** (4:16) — five
+   self-checking moves for any test: cover the answers and solve first,
+   size-check with rounding, cross out silly options, check backwards
+   (undo it / solve a second way), and circle sneaky trap words
+   (NOT, each, left). Doubt is a superpower.
+
 To add a movie: drop the `.mp4` and a poster `.jpg` into `videos/`,
 then append one entry to the catalog in `movies.js`. The library,
 player, badges and deploy checks all read from that catalog.
