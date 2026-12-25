@@ -38,6 +38,33 @@ const MATH_MOVIES = [
     ],
     practiceLesson: 9, // "Fraction Math & Groups" mission index
   },
+  {
+    id: "comparing-fractions-bigger-piece-wins",
+    icon: "⚖️",
+    color: "c-teal",
+    topic: "Fractions",
+    title: "Which Fraction Wins? Bigger Piece Wins",
+    blurb: "Same bottom? Count the pieces. Same top? Bigger bottom means smaller pieces. And when nothing matches, check against one half.",
+    src: "videos/comparing-fractions-bigger-piece-wins.mp4",
+    poster: "videos/comparing-fractions-bigger-piece-wins.jpg",
+    duration: 220,
+    tricks: [
+      "Same bottom: count the pieces",
+      "Bigger bottom means smaller pieces",
+      "Check against one half",
+    ],
+    chapters: [
+      { at: 0, label: "Start" },
+      { at: 6, label: "Same bottom? Count!" },
+      { at: 31, label: "One piece each" },
+      { at: 68, label: "Same top? Bigger pieces" },
+      { at: 92, label: "The half trick" },
+      { at: 129, label: "The missing piece" },
+      { at: 154, label: "Your turn" },
+      { at: 198, label: "Three tricks" },
+    ],
+    practiceLesson: 4, // "Which Is Bigger?" mission index
+  },
 ];
 
 const MathMovies = { MATH_MOVIES };

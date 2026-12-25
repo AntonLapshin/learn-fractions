@@ -73,6 +73,12 @@ movie links to the mission where you practice the same trick.
    subtracting back across a whole, and simplifying by grouping/cutting
    pieces (2/4 = 1/2, ×2/2 = ×1) while the amount never moves.
 
+2. **⚖️ Which Fraction Wins? Bigger Piece Wins** (3:40) — comparing
+   fractions three ways: same bottom, count the pieces; same top, the
+   bigger bottom means smaller pieces (1/3 beats 1/8); and when nothing
+   matches, check against one half — plus the missing-piece secret
+   weapon for fractions that are almost a whole.
+
 To add a movie: drop the `.mp4` and a poster `.jpg` into `videos/`,
 then append one entry to the catalog in `movies.js`. The library,
 player, badges and deploy checks all read from that catalog.
