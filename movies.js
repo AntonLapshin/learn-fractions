@@ -1,0 +1,45 @@
+"use strict";
+/* =====================================================================
+   Math Movies — animated video lessons
+   ---------------------------------------------------------------------
+   The catalog for the Math Movies section. To add a movie:
+     1. Drop the .mp4 and a poster .jpg into videos/
+     2. Append one entry below (id, title, blurb, src, poster,
+        duration in seconds, tricks, chapters)
+   The library screen, player, watched badges and resume positions
+   all read from this list — no other code changes needed.
+   ===================================================================== */
+
+const MATH_MOVIES = [
+  {
+    id: "fractions-grow-shrink-simplify",
+    icon: "🍕",
+    color: "c-coral",
+    topic: "Fractions",
+    title: "Fractions That Grow, Shrink, and Change Their Clothes",
+    blurb: "Watch fourths pile up past one whole, pieces leave when we subtract, and 2/4 change its clothes into 1/2 — without the amount ever moving.",
+    src: "videos/fractions-grow-shrink-simplify.mp4",
+    poster: "videos/fractions-grow-shrink-simplify.jpg",
+    duration: 244,
+    tricks: [
+      "Bottom number = size of the pieces",
+      "Adding and subtracting only change the count",
+      "Cutting or grouping changes the numbers, never the amount",
+    ],
+    chapters: [
+      { at: 0, label: "Start" },
+      { at: 7, label: "Pieces of a whole" },
+      { at: 29, label: "Adding: pieces pile up" },
+      { at: 64, label: "Past one whole" },
+      { at: 89, label: "Subtracting: pieces leave" },
+      { at: 122, label: "Changing clothes" },
+      { at: 179, label: "Your turn" },
+      { at: 221, label: "Three tricks" },
+    ],
+    practiceLesson: 9, // "Fraction Math & Groups" mission index
+  },
+];
+
+const MathMovies = { MATH_MOVIES };
+if (typeof module !== "undefined" && module.exports) module.exports = MathMovies;
+if (typeof window !== "undefined") window.MathMovies = MathMovies;

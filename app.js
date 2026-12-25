@@ -3159,7 +3159,7 @@ const store = {
   save(s) { try { localStorage.setItem("fractionAdventure.v1", JSON.stringify(s)); } catch { /* private mode */ } },
 };
 const progress = Object.assign(
-  { done: {}, readingDone: {}, stars: 0, bestQuiz: null, bestExam: null, bestExams: null, perfectGift: null, studentName: "", examHistory: [] }, store.load());
+  { done: {}, readingDone: {}, movies: {}, stars: 0, bestQuiz: null, bestExam: null, bestExams: null, perfectGift: null, studentName: "", examHistory: [] }, store.load());
 const QUIZ_TOTAL = QUIZ_PLAN.length;
 function bestExamText() {
   if (progress.bestExam) return `${progress.bestExam.score}/${progress.bestExam.total}`;
@@ -4254,6 +4254,7 @@ function showMap() {
       ${doneCount ? `You've finished <strong>${doneCount} of ${LESSONS.length}</strong> missions. Keep going!` : "Start with Mission 1, or jump anywhere you like."}</p>
     </section>
     ${giftHTML()}
+    ${moviesSectionHTML()}
     ${["Fractional Reasoning", "Number Sense & Additive Reasoning",
       "Multiplicative Reasoning", "Geometry, Measurement & Data", "Test Skills"]
       .map((group) => `
@@ -4279,6 +4280,146 @@ function showMap() {
     </section>`;
   scrollTop();
 }
+
+/* ---------------- math movies ---------------- */
+const MovieData = (typeof window !== "undefined" && window.MathMovies) || null;
+function mathMovies() {
+  return MovieData ? MovieData.MATH_MOVIES : [];
+}
+function movieState(id) {
+  progress.movies = progress.movies || {};
+  return progress.movies[id] || {};
+}
+function fmtDuration(sec) {
+  const m = Math.floor(sec / 60), r = Math.round(sec % 60);
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+/* The dedicated Math Movies section on the Math map. Hidden entirely
+   if movies.js failed to load, so a bad deploy can never brick the map. */
+function moviesSectionHTML() {
+  const movies = mathMovies();
+  if (!movies.length) return "";
+  const watched = movies.filter((m) => movieState(m.id).watched).length;
+  const latest = movies[movies.length - 1];
+  return `
+    <h2 class="map-group">🎬 Math Movies</h2>
+    <section class="map">
+      <button type="button" class="level-card movie-entry" data-movies="1">
+        <span class="movie-entry-text">
+          <span class="num">🎬</span>
+          <h2>Watch &amp; Learn</h2>
+          <p>Short animated movies that show the tricks slowly, piece by piece.
+          ${movies.length} movie${movies.length === 1 ? "" : "s"} in the library${watched ? ` — you've watched <strong>${watched}</strong>` : ""}.
+          ${latest ? `Newest: <strong>${escapeHTML(latest.title)}</strong>` : ""}</p>
+          <span class="movie-entry-cta">▶ Open the movie library</span>
+        </span>
+        ${latest && latest.poster ? `<img class="movie-entry-poster" src="${latest.poster}" alt="" loading="lazy">` : ""}
+      </button>
+    </section>`;
+}
+function showMovies() {
+  const movies = mathMovies();
+  app.innerHTML = `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-nav="map">🍕 Math</button>
+      <h1>🎬 Math Movies</h1>
+    </div>
+    <section class="hero">
+      <p>Pick a movie, press play, and say the answers out loud when it asks.
+      Each one shows a trick slowly — then you try it in the missions.</p>
+    </section>
+    <section class="map movie-grid">
+      ${movies.map((m, i) => {
+        const st = movieState(m.id);
+        const resume = !st.watched && st.at > 5 && st.at < m.duration - 10;
+        return `
+        <button type="button" class="level-card movie-card ${m.color || "c-coral"}" data-movie="${m.id}"
+            style="animation-delay:${(i % 10) * 0.07}s" aria-label="Watch: ${escapeHTML(m.title)}">
+          <span class="movie-poster-wrap">
+            ${m.poster ? `<img class="movie-poster" src="${m.poster}" alt="" loading="lazy">` : `<span class="icon">${m.icon || "🎬"}</span>`}
+            <span class="movie-play" aria-hidden="true">▶</span>
+            <span class="movie-duration">${fmtDuration(m.duration)}</span>
+            ${st.watched ? `<span class="movie-watched" title="Watched">⭐ Watched</span>`
+              : resume ? `<span class="movie-watched resume" title="Keep watching">⏸ ${fmtDuration(st.at)} in</span>` : ""}
+          </span>
+          <span class="movie-topic">${escapeHTML(m.topic || "Math")}</span>
+          <h2>${escapeHTML(m.title)}</h2>
+          <p>${escapeHTML(m.blurb)}</p>
+        </button>`;
+      }).join("")}
+    </section>`;
+  scrollTop();
+}
+function showMovie(id) {
+  const movie = mathMovies().find((m) => m.id === id);
+  if (!movie) { showMovies(); return; }
+  const st = movieState(movie.id);
+  const resumeAt = !st.watched && st.at > 5 && st.at < movie.duration - 10 ? st.at : 0;
+  app.innerHTML = `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-nav="movies">🎬 Movies</button>
+      <h1>${movie.icon || "🎬"} ${escapeHTML(movie.title)}</h1>
+    </div>
+    <section class="card movie-player-card">
+      <video id="moviePlayer" class="movie-player" controls playsinline preload="metadata"
+          ${movie.poster ? `poster="${movie.poster}"` : ""} src="${movie.src}"></video>
+      <p class="movie-error" id="movieError" hidden>😕 This movie didn't load. Check your connection and refresh the page — your place is saved.</p>
+      ${resumeAt ? `<p class="movie-resume-note">⏸ Picking up where you left off (${fmtDuration(resumeAt)}). Drag the bar back to watch from the start.</p>` : ""}
+      ${movie.chapters && movie.chapters.length ? `
+      <div class="movie-chapters" aria-label="Chapters">
+        ${movie.chapters.map((c) => `<button type="button" class="chapter-btn" data-seek="${c.at}">${escapeHTML(c.label)}</button>`).join("")}
+      </div>` : ""}
+    </section>
+    <section class="card">
+      <h2>🪄 Tricks in this movie</h2>
+      <ul class="movie-tricks">
+        ${(movie.tricks || []).map((t) => `<li>${escapeHTML(t)}</li>`).join("")}
+      </ul>
+      <p class="big-text">${escapeHTML(movie.blurb)}</p>
+      ${Number.isInteger(movie.practiceLesson) && LESSONS[movie.practiceLesson] ? `
+      <button type="button" class="btn coral" data-lesson="${movie.practiceLesson}">
+        🎯 Now practice it: ${escapeHTML(LESSONS[movie.practiceLesson].title)}
+      </button>` : ""}
+    </section>`;
+  scrollTop();
+  const player = $("#moviePlayer");
+  if (!player) return;
+  let lastSaved = 0;
+  const savePlace = () => {
+    if (!player.duration || !isFinite(player.duration)) return;
+    progress.movies = progress.movies || {};
+    const cur = progress.movies[movie.id] || {};
+    if (!cur.watched) {
+      progress.movies[movie.id] = { ...cur, at: Math.floor(player.currentTime) };
+      store.save(progress);
+    }
+  };
+  player.addEventListener("loadedmetadata", () => {
+    if (resumeAt) player.currentTime = resumeAt;
+  });
+  player.addEventListener("timeupdate", () => {
+    if (Math.abs(player.currentTime - lastSaved) >= 5) {
+      lastSaved = player.currentTime; savePlace();
+    }
+  });
+  player.addEventListener("pause", savePlace);
+  player.addEventListener("ended", () => {
+    progress.movies = progress.movies || {};
+    const firstTime = !(progress.movies[movie.id] || {}).watched;
+    progress.movies[movie.id] = { watched: true, at: 0 };
+    store.save(progress);
+    if (firstTime) { awardStars(3); confetti(110); soundGood(); announce("Movie finished! You earned 3 stars."); }
+  });
+  player.addEventListener("error", () => {
+    const err = $("#movieError"); if (err) err.hidden = false;
+  }, true);
+  $$(".chapter-btn").forEach((b) => b.addEventListener("click", () => {
+    player.currentTime = +b.dataset.seek;
+    player.play().catch(() => { /* controls remain available */ });
+  }));
+  player.play().catch(() => { /* autoplay blocked: poster + controls show */ });
+}
+
 /* One delegated listener for tile navigation, attached once and never
    removed. The old code removed it before rendering the next screen,
    so a single render error (e.g. reading.js not yet deployed when the
@@ -4291,7 +4432,15 @@ function navClick(e) {
     const lesson = e.target.closest("[data-lesson]");
     const readingLesson = e.target.closest("[data-reading-lesson]");
     const quiz = e.target.closest("[data-quiz]");
-    if (nav) showStart();
+    const movies = e.target.closest("[data-movies]");
+    const movie = e.target.closest("[data-movie]");
+    if (nav) {
+      if (nav.dataset.nav === "map") showMap();
+      else if (nav.dataset.nav === "movies") showMovies();
+      else showStart();
+    }
+    else if (movie) showMovie(movie.dataset.movie);
+    else if (movies) showMovies();
     else if (subject) subjectHome(subject.dataset.subject);
     else if (readingLesson) showReadingLesson(+readingLesson.dataset.readingLesson);
     else if (lesson) showLesson(+lesson.dataset.lesson);

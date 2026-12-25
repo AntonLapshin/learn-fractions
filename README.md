@@ -59,6 +59,24 @@ Extra practice weight is deliberately given to **unit fractions, comparing,
 and plotting on a number line** — the skills that are hardest (and most
 tested) at this age.
 
+## 🎬 Math Movies
+
+The Math map has a dedicated **Math Movies** section: short animated
+video lessons that show a trick slowly, piece by piece, with narration,
+captions, chapter buttons, and "your turn" pauses. Clicking a movie
+opens the player; your place is saved if you leave mid-movie, finished
+movies earn a ⭐ Watched badge (and 3 stars the first time), and each
+movie links to the mission where you practice the same trick.
+
+1. **🍕 Fractions That Grow, Shrink, and Change Their Clothes** (4:04) —
+   adding fourths up to and past one whole (5/4 = 1 and 1/4, 8/4 = 2),
+   subtracting back across a whole, and simplifying by grouping/cutting
+   pieces (2/4 = 1/2, ×2/2 = ×1) while the amount never moves.
+
+To add a movie: drop the `.mp4` and a poster `.jpg` into `videos/`,
+then append one entry to the catalog in `movies.js`. The library,
+player, badges and deploy checks all read from that catalog.
+
 ## 🎓 FAST PM3 Practice (Florida end-of-year style)
 
 Florida's end-of-year Grade 3 Mathematics test is the **FAST PM3**
@@ -220,9 +238,12 @@ sample items.
 | `app.js` | Lessons, manipulatives, exam engine, and reports |
 | `reading.js` | FAST Reading passage bank, blueprint assembly, reading scale |
 | `reading-lessons.js` | 13 interactive reading lessons, one per benchmark |
+| `movies.js` | Math Movies catalog (add a video = one entry) |
+| `videos/` | Movie `.mp4` files and posters |
 | `docs/FAST-Grade-3-Reading-Research.md` | Reading research and build plan |
 | `tests/quiz.test.js` | Node tests for the math quiz generator |
 | `tests/reading.test.js` | Node tests for the reading bank and assembly |
+| `tests/movies.test.js` | Math Movies catalog integrity (files exist, chapters sane) |
 
 ## Tests
 

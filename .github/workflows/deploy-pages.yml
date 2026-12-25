@@ -29,7 +29,8 @@ jobs:
       - name: Prepare site
         run: |
           mkdir -p dist
-          cp index.html styles.css app.js reading.js reading-lessons.js dist/
+          cp index.html styles.css app.js reading.js reading-lessons.js movies.js dist/
+          cp -r videos dist/
           # Fail the deploy if index.html references a local file that
           # is not in dist/ (a missing reading.js once shipped silently
           # and broke the Reading exam on the live site).
@@ -41,7 +42,10 @@ jobs:
               exit 1
             fi
           done
-          ls -la dist/
+          # Fail the deploy if a Math Movie's video/poster is missing
+          # from dist/ (same silent-ship failure class as reading.js).
+          node -e "const fs=require('fs');const {MATH_MOVIES}=require('./movies.js');for(const m of MATH_MOVIES){for(const f of [m.src,m.poster]){if(f&&!fs.existsSync('dist/'+f)){console.error('::error::movie '+m.id+' references '+f+' but dist/'+f+' is missing');process.exit(1)}}}"
+          ls -la dist/ dist/videos/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
