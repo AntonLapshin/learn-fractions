@@ -85,6 +85,12 @@ movie links to the mission where you practice the same trick.
    (undo it / solve a second way), and circle sneaky trap words
    (NOT, each, left). Doubt is a superpower.
 
+4. **🐰 Fractions on the Number Line** (3:59) — every fraction has an
+   address: split 0–1 into equal jumps (bottom number), count jumps
+   from zero not marks (top number), feel the 0 / 1/2 / 1 landmarks,
+   see 1/2 = 2/4 = 4/8 share one point, and compare by position —
+   right means bigger, even past one whole.
+
 The Reading home has the same section as **🎬 Reading Movies**:
 
 1. **📖 Reading Detective: Prove It With Evidence** (4:30) — read the

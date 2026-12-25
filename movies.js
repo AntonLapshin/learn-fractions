@@ -96,6 +96,34 @@ const MATH_MOVIES = [
     practiceLesson: 23, // "FAST Format Training" mission index
   },
   {
+    id: "fractions-on-the-number-line",
+    icon: "🐰",
+    color: "c-sun",
+    subject: "math",
+    topic: "Fractions",
+    title: "Fractions on the Number Line: Every Fraction Has an Address",
+    blurb: "Split the street into equal jumps, count jumps from zero (not marks!), use the 0, 1/2, 1 landmarks, and see why equal fractions share one address.",
+    src: "videos/fractions-on-the-number-line.mp4",
+    poster: "videos/fractions-on-the-number-line.jpg",
+    duration: 239,
+    tricks: [
+      "Bottom number = jumps to make one whole",
+      "Count jumps from zero, not marks",
+      "Right means bigger; same point means equal",
+    ],
+    chapters: [
+      { at: 0, label: "Start" },
+      { at: 7, label: "The number street" },
+      { at: 36, label: "Split, count jumps" },
+      { at: 76, label: "Landmarks 0, 1/2, 1" },
+      { at: 106, label: "Same point, new names" },
+      { at: 131, label: "Right means bigger" },
+      { at: 161, label: "Your turn" },
+      { at: 220, label: "Three tricks" },
+    ],
+    practiceLesson: 2, // "Fractions on a Number Line" mission index
+  },
+  {
     id: "reading-detective-prove-it",
     icon: "📖",
     color: "c-pink",
