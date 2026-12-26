@@ -3266,11 +3266,12 @@ const ROUTE_PARAMS = {
   mode: { name: "mode", defaultValue: "" },
   benchmark: { name: "benchmark", defaultValue: "" },
   q: { name: "q", defaultValue: 1 },
+  job: { name: "job", defaultValue: "" },
 };
 const ROUTE_VIEWS = new Set(["start", "math", "reading", "lesson",
-  "reading-lesson", "movies", "movie", "exam", "results"]);
+  "reading-lesson", "movies", "movie", "exam", "results", "builder"]);
 let currentRoute = { view: "start", subject: "", lesson: 1, movie: "",
-  mode: "", benchmark: "", q: 1 };
+  mode: "", benchmark: "", q: 1, job: "" };
 let currentView = "start";
 let historyIndex = 0;
 let useHashFallback = false; // file:// in some browsers rejects pushState
@@ -3287,7 +3288,7 @@ function normalizeRoute(input = {}) {
     return Number.isFinite(n) && n >= 1 ? Math.min(n, 999) : 1;
   };
   const route = { view, subject: "", lesson: 1, movie: "", mode: "",
-    benchmark: "", q: 1 };
+    benchmark: "", q: 1, job: "" };
   if (view === "lesson" || view === "reading-lesson") {
     route.lesson = positiveInt(input.lesson);
   } else if (view === "movies") {
@@ -3302,6 +3303,9 @@ function normalizeRoute(input = {}) {
     } else {
       route.subject = subject;
     }
+  } else if (view === "builder") {
+    route.job = ["foundation", "wall", "fence"].includes(input.job)
+      ? input.job : "";
   } else if (view === "results") {
     route.mode = String(input.mode || "").slice(0, 40);
     route.benchmark = String(input.benchmark || "").slice(0, 40);
@@ -3325,6 +3329,7 @@ function routeSearch(route) {
     [ROUTE_PARAMS.mode, r.mode],
     [ROUTE_PARAMS.benchmark, r.benchmark],
     [ROUTE_PARAMS.q, r.q],
+    [ROUTE_PARAMS.job, r.job],
   ]);
 }
 function urlForRoute(route) {
@@ -3401,6 +3406,7 @@ function renderRoute(route, opts = {}) {
         else showMovie(movie.id, { fromRouter: true });
         break;
       }
+      case "builder": showBuilder(r.job, { fromRouter: true }); break;
       case "exam": enterExamRoute(r, opts); break;
       case "results": enterResultsRoute(r, opts); break;
       default: showStart({ fromRouter: true });
@@ -4716,6 +4722,7 @@ function showMap(opts = {}) {
     </section>
     ${giftHTML()}
     ${moviesSectionHTML()}
+    ${builderSectionHTML()}
     ${["Fractional Reasoning", "Number Sense & Additive Reasoning",
       "Multiplicative Reasoning", "Geometry, Measurement & Data", "Test Skills"]
       .map((group) => `
@@ -4739,6 +4746,27 @@ function showMap(opts = {}) {
         ${progress.perfectGift ? "Your perfect-score gift is on the dashboard above 🎁" : "Get every question right to unlock a mystery gift 🎁"}</p>
       </button>
     </section>`;
+  scrollTop();
+}
+
+/* ---------------- Build-a-House game ----------------
+   The game lives in builder.js (loaded before app.js, like movies.js).
+   If it failed to load, the section hides and navigation keeps working. */
+const BuilderData = (typeof window !== "undefined" && window.Builder) || null;
+function builderSectionHTML() {
+  if (!BuilderData || !BuilderData.BuilderGame) return "";
+  try { return BuilderData.BuilderGame.mapCardHTML(); }
+  catch { return ""; }
+}
+function showBuilder(job = "", opts = {}) {
+  if (!opts.fromRouter) { navigateTo({ view: "builder", job }, opts); return; }
+  if (!BuilderData || !BuilderData.BuilderGame) {
+    redirectRoute({ view: "math" }, opts); return;
+  }
+  BuilderData.BuilderGame.render(app, {
+    navigate: (route) => navigateTo(route),
+    awardStars, confetti, soundGood, soundTry, escapeHTML, confirmDialog,
+  }, job);
   scrollTop();
 }
 
@@ -4910,12 +4938,14 @@ function navClick(e) {
     const quiz = e.target.closest("[data-quiz]");
     const movies = e.target.closest("[data-movies]");
     const movie = e.target.closest("[data-movie]");
+    const builder = e.target.closest("[data-builder]");
     if (nav) {
       if (nav.dataset.nav === "map") showMap();
       else if (nav.dataset.nav === "reading") showReadingHome();
       else if (nav.dataset.nav.startsWith("movies-")) showMovies(nav.dataset.nav.slice(7));
       else showStart();
     }
+    else if (builder) showBuilder(builder.dataset.builder === "home" ? "" : builder.dataset.builder);
     else if (movie) showMovie(movie.dataset.movie);
     else if (movies) showMovies(movies.dataset.movies);
     else if (subject) subjectHome(subject.dataset.subject);

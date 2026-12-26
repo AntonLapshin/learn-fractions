@@ -1,0 +1,1612 @@
+"use strict";
+/* =====================================================================
+   Build-a-House — a Math game where the math is the building
+   ---------------------------------------------------------------------
+   MVP (patch #23): one house, three jobs (Foundation, Brick Wall,
+   Fence & Gate), a lovable-sloppy trader whose receipts are sometimes
+   overcharged, coins + stars, save/resume.
+
+   Design rules (see the design plan):
+   - The math decision IS the building decision (choose rows, brick
+     sizes, pack sizes) — never "answer a quiz to unlock animation".
+   - Mistakes are visible and repairable, never fatal. No soft-lock:
+     sell-back, extra trader trips, and a client loan guarantee the
+     house always gets finished.
+   - FAST Grade 3 hard limits everywhere: denominators 2,3,4,5,6,8,
+     10,12; factors <= 12; figures <= 12x12; rounding to 10/100.
+     No adding unlike denominators, no decimals, no angle degrees.
+   - Game decisions are logged with benchmark tags for the parent
+     view, but game data NEVER feeds the FAST score estimate.
+   - No child's name anywhere. Speech bubbles stay short.
+   ===================================================================== */
+
+/* ---------------- pure logic (tested in Node) ---------------- */
+
+const BUILDER_JOBS = [
+  { id: "foundation", icon: "🧱", title: "Foundation", material: "blocks",
+    blurb: "Measure the slab, count the squares, buy blocks, lay the rows." },
+  { id: "wall", icon: "🏠", title: "Brick Wall", material: "bricks",
+    blurb: "Fill each row with fraction bricks. The gap tells the size." },
+  { id: "fence", icon: "🚧", title: "Fence & Gate", material: "pickets",
+    blurb: "Walk the boundary with a tape. Fence goes around, not inside." },
+];
+const BUILDER_PHASES = [
+  { id: "plan", label: "📋 Plan" },
+  { id: "buy", label: "🛒 Buy" },
+  { id: "build", label: "🔨 Build" },
+  { id: "inspect", label: "🔍 Inspect" },
+  { id: "done", label: "⭐ Done" },
+];
+const BUILDER_FAST_DENOMS = [2, 3, 4, 5, 6, 8, 10, 12];
+const START_BUDGET = { 1: 200, 2: 330 };
+const LOAN_AMOUNT = 100;
+const SELLBACK_PER_UNIT = { blocks: 1, bricks: 2, pickets: 1 };
+
+const CATALOGS = {
+  blocks: [
+    { id: "single", label: "1 block", qty: 1, price: 3 },
+    { id: "pack6", label: "Pack of 6 blocks", qty: 6, price: 15 },
+    { id: "pack10", label: "Pack of 10 blocks", qty: 10, price: 20 },
+  ],
+  bricks: [
+    { id: "single", label: "1 brick", qty: 1, price: 4 },
+    { id: "pack6", label: "Box of 6 bricks", qty: 6, price: 18 },
+    { id: "pack10", label: "Box of 10 bricks", qty: 10, price: 25 },
+  ],
+  pickets: [
+    { id: "single", label: "1 picket", qty: 1, price: 3 },
+    { id: "pack6", label: "Bundle of 6 pickets", qty: 6, price: 12 },
+    { id: "pack10", label: "Bundle of 10 pickets", qty: 10, price: 25 },
+  ],
+};
+const MATERIAL_LABEL = { blocks: "blocks", bricks: "bricks", pickets: "pickets" };
+
+function builderRng(seed) {
+  let a = (Number(seed) >>> 0) || 1;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const pickFrom = (rng, arr) => arr[Math.floor(rng() * arr.length)];
+function shuffled(rng, arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const gcd2 = (a, b) => (b ? gcd2(b, a % b) : Math.abs(a));
+function fracAdd([n1, d1], [n2, d2]) {
+  const n = n1 * d2 + n2 * d1, d = d1 * d2, g = gcd2(n, d) || 1;
+  return [n / g, d / g];
+}
+const fracEq = (a, b) => a[0] * b[1] === b[0] * a[1];
+const fracCmp = (a, b) => Math.sign(a[0] * b[1] - b[0] * a[1]);
+const fracText = ([n, d]) => (d === 1 ? `${n}` : `${n}/${d}`);
+const BUILDER_DENOM_WORDS = { 2: "half", 3: "third", 4: "fourth", 5: "fifth",
+  6: "sixth", 8: "eighth", 10: "tenth", 12: "twelfth" };
+const BUILDER_NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six",
+  "seven", "eight", "nine", "ten", "eleven", "twelve"];
+function fractionWordForm([n, d]) {
+  const base = BUILDER_DENOM_WORDS[d] || `${d}th`;
+  return `${BUILDER_NUM_WORDS[n] || n}-${base}${n === 1 ? "" : "s"}`;
+}
+
+/* Cheapest way to buy at least `need` units (small DP). Used for job
+   allowances and the no-soft-lock economy simulation. */
+function bestCost(need, catalog) {
+  const maxQty = Math.max(...catalog.map((c) => c.qty));
+  const dp = new Array(need + maxQty + 1).fill(Infinity);
+  dp[0] = 0;
+  for (let i = 0; i < dp.length; i++) {
+    if (!isFinite(dp[i])) continue;
+    for (const c of catalog) {
+      const j = Math.min(dp.length - 1, i + c.qty);
+      dp[j] = Math.min(dp[j], dp[i] + c.price);
+    }
+  }
+  return Math.min(...dp.slice(need));
+}
+
+function generateJob(jobId, tier, seed) {
+  const rng = builderRng(seed * 7919 + tier * 104729 + jobId.length * 31);
+  if (jobId === "foundation") {
+    const w = tier === 1 ? pickFrom(rng, [5, 6, 6, 7]) : pickFrom(rng, [7, 8, 8, 9]);
+    const h = tier === 1 ? pickFrom(rng, [3, 4, 4, 5]) : pickFrom(rng, [5, 6]);
+    const area = w * h;
+    return { jobId, tier, seed, w, h, area, perimeter: 2 * (w + h),
+      need: area, material: "blocks",
+      allowance: bestCost(area, CATALOGS.blocks) + 16 };
+  }
+  if (jobId === "wall") {
+    const rows = tier === 1 ? [
+      { target: [1, 1], tray: [2, 4, 8], benchmark: "MA.3.FR.1.1",
+        label: "Row 1: fill the whole row with quarter-bricks.",
+        plannedPieces: 4 },
+      { target: [1, 2], tray: [4, 8, 2], benchmark: "MA.3.FR.2.2",
+        label: "Row 2: the gap is 1/2. Only smaller bricks are left!",
+        plannedPieces: 2 },
+      { target: [1, 3], tray: [6, 3, 2], benchmark: "MA.3.FR.2.1",
+        label: "Row 3: the gap is 1/3. Which brick fits it exactly?",
+        plannedPieces: 1 },
+      { target: [5, 4], tray: [4, 2, 8], benchmark: "MA.3.FR.1.2",
+        label: "Row 4: lay five quarter-bricks. Past one whole row!",
+        plannedPieces: 5 },
+    ] : [
+      { target: [1, 1], tray: [3, 6, 12], benchmark: "MA.3.FR.1.1",
+        label: "Row 1: fill the whole row with sixth-bricks.",
+        plannedPieces: 6 },
+      { target: [1, 3], tray: [6, 12, 3], benchmark: "MA.3.FR.2.2",
+        label: "Row 2: the gap is 1/3. Only smaller bricks are left!",
+        plannedPieces: 2 },
+      { target: [1, 6], tray: [12, 6, 3], benchmark: "MA.3.FR.2.1",
+        label: "Row 3: the gap is 1/6. Which brick fits it exactly?",
+        plannedPieces: 1 },
+      { target: [7, 6], tray: [6, 3, 12], benchmark: "MA.3.FR.1.2",
+        label: "Row 4: lay seven sixth-bricks. Past one whole row!",
+        plannedPieces: 7 },
+    ];
+    const need = rows.reduce((s, r) => s + r.plannedPieces, 0);
+    return { jobId, tier, seed, rows, need, material: "bricks",
+      allowance: bestCost(need, CATALOGS.bricks) + 14 };
+  }
+  if (jobId === "fence") {
+    if (tier === 1) {
+      const [w, h] = pickFrom(rng, [[8, 6], [9, 5], [10, 6], [11, 5], [8, 4]]);
+      const gate = 4;
+      const sides = [
+        { len: w, label: "top" }, { len: h, label: "right" },
+        { len: w, label: "bottom" }, { len: h, label: "left" },
+      ];
+      const perimeter = sides.reduce((s, x) => s + x.len, 0);
+      return { jobId, tier, seed, shape: "rect", w, h, sides, gate,
+        gateSide: 2, perimeter, need: perimeter - gate,
+        material: "pickets",
+        allowance: bestCost(perimeter - gate, CATALOGS.pickets) + 16 };
+    }
+    // L-shaped yard; side 3 is unlabeled and derived from opposite sides.
+    const variant = pickFrom(rng, [
+      { points: [[0, 0], [10, 0], [10, 5], [6, 5], [6, 8], [0, 8]],
+        sides: [10, 5, 4, 3, 6, 8], unlabeled: 3, derive: "8 − 5" },
+      { points: [[0, 0], [11, 0], [11, 4], [7, 4], [7, 9], [0, 9]],
+        sides: [11, 4, 4, 5, 7, 9], unlabeled: 3, derive: "9 − 4" },
+    ]);
+    const gate = 4;
+    const sides = variant.sides.map((len, i) => ({
+      len, label: `side ${i + 1}`, unlabeled: i === variant.unlabeled,
+    }));
+    const perimeter = variant.sides.reduce((s, x) => s + x, 0);
+    return { jobId, tier, seed, shape: "L", points: variant.points,
+      sides, unlabeled: variant.unlabeled, derive: variant.derive,
+      gate, gateSide: 0, perimeter, need: perimeter - gate,
+      material: "pickets",
+      allowance: bestCost(perimeter - gate, CATALOGS.pickets) + 16 };
+  }
+  throw new Error(`unknown builder job ${jobId}`);
+}
+
+function cartTotals(cart, catalog) {
+  let items = 0, cost = 0;
+  for (const item of catalog) {
+    const qty = cart[item.id] || 0;
+    items += qty * item.qty;
+    cost += qty * item.price;
+  }
+  return { items, cost };
+}
+
+/* Trader receipt. ~60% correct, ~40% overcharged by exactly one of:
+   wrong multiplication, shelf-price mismatch, or extra items added.
+   The receipt total always equals the sum of its (wrong) lines, so
+   checking line by line is the way to catch it. */
+function makeReceipt(cart, catalog, rng, forceError) {
+  const lines = catalog.filter((c) => (cart[c.id] || 0) > 0).map((c) => ({
+    packId: c.id, label: c.label, packs: cart[c.id], qtyEach: c.qty,
+    unitPrice: c.price, shelfPrice: c.price,
+    lineTotal: cart[c.id] * c.price, trueLineTotal: cart[c.id] * c.price,
+  }));
+  const trueTotal = lines.reduce((s, l) => s + l.trueLineTotal, 0);
+  let error = null;
+  const wantError = forceError !== undefined ? forceError : rng() < 0.4;
+  if (wantError && lines.length) {
+    const idx = Math.floor(rng() * lines.length);
+    const line = lines[idx];
+    const type = pickFrom(rng, ["multiply", "price", "extra"]);
+    if (type === "multiply") {
+      line.lineTotal += line.unitPrice + pickFrom(rng, [0, 5, 10]);
+    } else if (type === "price") {
+      line.unitPrice += pickFrom(rng, [1, 2, 3]);
+      line.lineTotal = line.packs * line.unitPrice;
+    } else {
+      line.packs += pickFrom(rng, [1, 2]);
+      line.lineTotal = line.packs * line.unitPrice;
+    }
+    error = { type, lineIndex: idx, correctLineTotal: line.trueLineTotal,
+      overcharge: line.lineTotal - line.trueLineTotal };
+  }
+  const total = lines.reduce((s, l) => s + l.lineTotal, 0);
+  return { lines, total, trueTotal, error };
+}
+
+function estimateOptions(trueTotal, rng) {
+  const rounded = Math.round(trueTotal / 10) * 10;
+  const opts = new Set([rounded]);
+  for (const d of [20, -20, 30, -10, 40]) {
+    if (rounded + d > 0) opts.add(rounded + d);
+    if (opts.size >= 4) break;
+  }
+  return { answer: rounded, options: shuffled(rng, [...opts]) };
+}
+
+function starsForJob(job, spec) {
+  if (!job || job.phase !== "done") return 0;
+  let stars = 1;
+  if (job.netSpent <= spec.allowance && !job.loanUsed) stars++;
+  if (job.sharpEye) stars++;
+  return stars;
+}
+
+/* Worst-case economy check: even buying the most expensive way and
+   paying every overcharge blind, the budget + loan recovery always
+   covers the house. Returns the worst total spend for a tier. */
+function worstCaseSpend(tier) {
+  let sum = 0;
+  for (const def of BUILDER_JOBS) {
+    let worst = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const spec = generateJob(def.id, tier, seed);
+      const catalog = CATALOGS[spec.material];
+      const cost = spec.need * catalog[0].price;
+      const overcharge = Math.max(...catalog.map((c) => c.price)) + 10;
+      worst = Math.max(worst, cost + overcharge);
+    }
+    sum += worst;
+  }
+  return sum;
+}
+function carefulSpend(tier, seed = 7) {
+  return BUILDER_JOBS.reduce((s, def) => {
+    const spec = generateJob(def.id, tier, seed);
+    return s + bestCost(spec.need, CATALOGS[spec.material]);
+  }, 0);
+}
+
+function newBuilderState(seedBase = 1) {
+  return {
+    v: 1, house: 1, tier: 1, seedBase,
+    coins: START_BUDGET[1], loans: 0, scrap: 0,
+    inventory: { blocks: 0, bricks: 0, pickets: 0 },
+    jobs: {}, bestStars: {}, log: [],
+    receiptsChecked: 0, receiptsPaid: 0, overchargesCaught: 0,
+  };
+}
+function validateBuilderState(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1) return null;
+  const s = Object.assign(newBuilderState(raw.seedBase || 1), raw);
+  s.inventory = Object.assign({ blocks: 0, bricks: 0, pickets: 0 }, raw.inventory);
+  s.jobs = raw.jobs && typeof raw.jobs === "object" ? raw.jobs : {};
+  s.bestStars = raw.bestStars || {};
+  s.log = Array.isArray(raw.log) ? raw.log.slice(-500) : [];
+  if (!Number.isFinite(s.coins)) s.coins = START_BUDGET[s.tier] || START_BUDGET[1];
+  return s;
+}
+
+/* ---------------- browser UI ---------------- */
+const BuilderGame = (() => {
+  const STORE_KEY = "builder.v1";
+  let state = null;
+  let ctx = null; // { navigate, awardStars, confetti, soundGood, soundTry, escapeHTML, confirmDialog }
+  let container = null;
+
+  const esc = (s) => (ctx && ctx.escapeHTML ? ctx.escapeHTML(String(s))
+    : String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;",
+      ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
+
+  function load() {
+    if (state) return state;
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { raw = null; }
+    state = validateBuilderState(raw) ||
+      newBuilderState(1 + Math.floor(Math.random() * 100000));
+    save();
+    return state;
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* private mode */ }
+  }
+  function logDecision(entry) {
+    state.log.push({ ...entry, house: state.house, at: Date.now() });
+    if (state.log.length > 500) state.log = state.log.slice(-500);
+  }
+  function jobDef(id) { return BUILDER_JOBS.find((j) => j.id === id); }
+  function jobIndex(id) { return BUILDER_JOBS.findIndex((j) => j.id === id); }
+  function isUnlocked(id) {
+    const i = jobIndex(id);
+    if (i === 0) return true;
+    const prev = state.jobs[BUILDER_JOBS[i - 1].id];
+    return !!(prev && prev.phase === "done");
+  }
+  function ensureJob(id) {
+    load();
+    if (!state.jobs[id]) {
+      const seed = state.seedBase + state.house * 1000 + jobIndex(id) * 37;
+      const spec = generateJob(id, state.tier, seed);
+      state.jobs[id] = {
+        phase: "plan", step: 0, spec, cart: {}, buyRound: 0,
+        receipt: null, estimateDone: false, checkMode: false,
+        fixLine: -1, spent: 0, netSpent: 0, sharpEye: false,
+        loanUsed: false, sellbackDone: false, attempts: {}, hints: {},
+        feedback: "", build: defaultBuild(id, spec),
+      };
+      save();
+    }
+    return state.jobs[id];
+  }
+  function defaultBuild(id, spec) {
+    if (id === "foundation") return { rowsPlaced: 0 };
+    if (id === "wall") return { row: 0, placed: [], rowsDone: [] };
+    return { placedPerSide: spec.sides.map(() => 0) };
+  }
+  function totalStars() {
+    return BUILDER_JOBS.reduce((s, j) => {
+      const job = state.jobs[j.id];
+      return s + (job && job.phase === "done" ? starsForJob(job, job.spec) : 0);
+    }, 0);
+  }
+  function housesDone() {
+    return BUILDER_JOBS.every((j) => {
+      const job = state.jobs[j.id];
+      return job && job.phase === "done";
+    });
+  }
+
+  /* ---------- house scene (SVG side view) ---------- */
+  function houseSVG(highlight) {
+    load();
+    const done = (id) => {
+      const j = state.jobs[id];
+      return j && j.phase === "done";
+    };
+    const cls = (id) => done(id) ? "bld-solid"
+      : highlight === id ? "bld-ghost bld-pulse" : "bld-ghost";
+    const brickLines = [];
+    for (let r = 0; r < 5; r++) {
+      brickLines.push(`<line x1="220" y1="${150 + r * 26}" x2="420" y2="${150 + r * 26}"/>`);
+      for (let c = 0; c < 5; c++) {
+        const x = 220 + c * 40 + (r % 2) * 20;
+        if (x < 420) brickLines.push(`<line x1="${x}" y1="${150 + r * 26}" x2="${x}" y2="${176 + r * 26}"/>`);
+      }
+    }
+    return `
+    <svg class="bld-house" viewBox="0 0 640 360" role="img"
+        aria-label="Your house plot. Finished parts are solid, the next job is dashed.">
+      <circle cx="560" cy="52" r="30" class="bld-sun"/>
+      <ellipse cx="110" cy="52" rx="52" ry="20" class="bld-cloud"/>
+      <ellipse cx="470" cy="40" rx="42" ry="16" class="bld-cloud"/>
+      <rect x="0" y="300" width="640" height="60" class="bld-ground"/>
+      <g class="bld-tree"><rect x="66" y="238" width="14" height="64"/><circle cx="73" cy="216" r="38"/></g>
+      <!-- fence -->
+      <g class="${cls("fence")}">
+        ${Array.from({ length: 15 }, (_, i) =>
+          `<rect x="${28 + i * 40}" y="272" width="12" height="40" rx="3"/>`).join("")}
+        <rect x="20" y="284" width="600" height="7"/>
+      </g>
+      <!-- foundation -->
+      <g class="${cls("foundation")}">
+        <rect x="200" y="278" width="240" height="26" rx="4"/>
+        ${Array.from({ length: 6 }, (_, i) =>
+          `<line x1="${240 + i * 40}" y1="278" x2="${240 + i * 40}" y2="304"/>`).join("")}
+      </g>
+      <!-- brick wall / house body -->
+      <g class="${cls("wall")}">
+        <rect x="220" y="150" width="200" height="128"/>
+        <g class="bld-brick-lines">${brickLines.join("")}</g>
+        <rect x="298" y="216" width="44" height="62" class="bld-door"/>
+        <rect x="240" y="176" width="40" height="40" class="bld-window"/>
+        <rect x="360" y="176" width="40" height="40" class="bld-window"/>
+      </g>
+      <!-- roof: a future job, always ghost in the MVP -->
+      <g class="bld-ghost bld-future">
+        <path d="M205 152 L320 78 L435 152 Z"/>
+      </g>
+      <text x="320" y="346" text-anchor="middle" class="bld-plot-label">House ${state.house}${state.tier > 1 ? " · trickier numbers" : ""}</text>
+    </svg>`;
+  }
+
+  function mapCardHTML() {
+    load();
+    const doneCount = BUILDER_JOBS.filter((j) => {
+      const job = state.jobs[j.id];
+      return job && job.phase === "done";
+    }).length;
+    return `
+    <h2 class="map-group">🏠 Build-a-House</h2>
+    <section class="map">
+      <button type="button" class="level-card bld-entry" data-builder="home"
+          data-testid="builder-card">
+        <span class="bld-entry-text">
+          <span class="num">🏠</span>
+          <h2>Build a House with Math</h2>
+          <p>Plan it, buy materials, check the trader's receipt, build it.
+          Foundation, brick wall and fence — the math is the building.
+          ${doneCount ? `House progress: <strong>${doneCount} of 3 jobs done</strong>, ⭐ ${totalStars()} stars, 🪙 ${state.coins} coins.` : "Your plot is waiting!"}</p>
+          <span class="movie-entry-cta">🔨 ${doneCount ? "Keep building" : "Start building"}</span>
+        </span>
+        <span class="bld-entry-house">${houseSVG(BUILDER_JOBS[doneCount] && BUILDER_JOBS[doneCount].id)}</span>
+      </button>
+    </section>`;
+  }
+
+  /* ---------- shared bits ---------- */
+  function speech(who, icon, text) {
+    return `<div class="mascot-row bld-speech-row">
+      <div class="mascot" aria-hidden="true">${icon}</div>
+      <div class="speech"><strong>${esc(who)}:</strong> ${esc(text)}</div>
+    </div>`;
+  }
+  function phasePills(job) {
+    const cur = BUILDER_PHASES.findIndex((p) => p.id === job.phase);
+    return `<div class="bld-phases" aria-label="Job steps">
+      ${BUILDER_PHASES.map((p, i) =>
+        `<span class="bld-phase ${i === cur ? "on" : i < cur ? "done" : ""}">${p.label}</span>`).join("")}
+    </div>`;
+  }
+  function hud() {
+    return `<div class="bld-hud">
+      <span title="Builder coins">🪙 ${state.coins}</span>
+      <span title="Stars this house">⭐ ${totalStars()} / 9</span>
+      <span title="Materials you own">🎒 ${state.inventory.blocks} blocks · ${state.inventory.bricks} bricks · ${state.inventory.pickets} pickets</span>
+      ${state.scrap ? `<span title="Scrap pile">🗑️ scrap ${state.scrap}</span>` : ""}
+    </div>`;
+  }
+  function feedbackHTML(job) {
+    return job.feedback
+      ? `<p class="bld-feedback" role="status">${esc(job.feedback)}</p>` : "";
+  }
+  function hintButton(job, task) {
+    if (!task.hint) return "";
+    const shown = job.hints[task.id];
+    return shown
+      ? `<p class="bld-hint">🦉 Inspector: ${esc(task.hint)}</p>`
+      : `<button type="button" class="btn ghost bld-hint-btn" data-act="hint" data-task="${task.id}">🦉 Ask the inspector</button>`;
+  }
+
+  /* ---------- tasks (plan & inspect steps) ---------- */
+  function choiceOptions(rng, pairs) {
+    return shuffled(rng, pairs.map(([label, value]) => ({ label, value })));
+  }
+  function planTasks(job) {
+    const spec = job.spec;
+    const rng = builderRng(spec.seed * 13 + 7);
+    if (spec.jobId === "foundation") {
+      const { w, h, area } = spec;
+      return [
+        { id: "measure", kind: "measure", benchmark: "MA.3.M.1.1",
+          speech: "First, measure the slab with your tape.",
+          hint: "Tap each tape button. The label shows the length." },
+        { id: "count", kind: "number", benchmark: "MA.3.GR.2.1",
+          speech: "Count the unit squares. How many blocks cover it?",
+          answer: area, unit: "blocks",
+          hint: `Count one row: ${w}. There are ${h} rows like it.`,
+          explain: `${h} rows of ${w} is ${area} unit squares.` },
+        { id: "area-eq", kind: "choice", benchmark: "MA.3.GR.2.2",
+          speech: "Which multiplication finds the area?",
+          options: choiceOptions(rng, [
+            [`${h} × ${w} = ${area}`, "right"],
+            [`${w} + ${h} = ${w + h}`, "add"],
+            [`${w} + ${w} + ${h} + ${h} = ${spec.perimeter}`, "perim"],
+            [`${h} × ${w + 1} = ${h * (w + 1)}`, "off"],
+          ]),
+          answer: "right",
+          hint: "Area is rows times blocks in each row.",
+          explain: `${h} rows × ${w} blocks = ${area} square units. The adding one is the walk around — that's perimeter, for the fence job!` },
+        { id: "parallel", kind: "choice", benchmark: "MA.3.GR.1.1",
+          speech: "Which sides of the slab are parallel?",
+          visual: "rect-parallel",
+          options: choiceOptions(rng, [
+            ["Top and bottom sides", "right"],
+            ["Top and right sides", "corner"],
+            ["No sides are parallel", "none"],
+          ]),
+          answer: "right",
+          hint: "Parallel sides never meet, like train tracks.",
+          explain: "Top and bottom never meet — parallel. Top and right meet at a square corner — perpendicular." },
+      ];
+    }
+    if (spec.jobId === "wall") {
+      const t = spec.tier;
+      const slip = t === 1 ? [3, 4] : [5, 6];
+      const cmp = t === 1 ? [1, 3, 1, 6] : [1, 6, 1, 12];
+      return [
+        { id: "order-slip", kind: "choice", benchmark: "MA.3.FR.1.3",
+          speech: `Order slip says: “${fractionWordForm(slip)} of a row.” Which bricks?`,
+          options: choiceOptions(rng, [
+            [`${slip[0]} bricks of 1/${slip[1]}`, "right"],
+            [`${slip[1]} bricks of 1/${slip[0]}`, "swap"],
+            [`1 brick of 1/${slip[1]}`, "one"],
+          ]),
+          answer: "right",
+          hint: `Bottom number = piece size. Top number = how many pieces.`,
+          explain: `${fractionWordForm(slip)} means ${slip[0]} pieces, each 1/${slip[1]} of the row.` },
+        { id: "saw", kind: "saw", benchmark: "MA.3.FR.2.2",
+          speech: "Watch the saw. Cutting changes the name, not the size.",
+          hint: "Tap the saw. Same brick, smaller pieces, more of them." },
+        { id: "tape", kind: "tape", benchmark: "MA.3.FR.2.1",
+          speech: t === 1 ? "Mark 3/4 on the tape measure." : "Mark 5/6 on the tape measure.",
+          target: slip, den: slip[1],
+          hint: `Split 0 to 1 into ${slip[1]} equal jumps. Count ${slip[0]} jumps.`,
+          explain: `${fracText(slip)} lives ${slip[0]} jumps of 1/${slip[1]} from zero.` },
+        { id: "compare", kind: "choice", benchmark: "MA.3.FR.2.1",
+          speech: `Which brick is bigger: 1/${cmp[1]} or 1/${cmp[3]}?`,
+          options: choiceOptions(rng, [
+            [`1/${cmp[1]} is bigger`, "right"],
+            [`1/${cmp[3]} is bigger`, "wrong"],
+            ["They are equal", "equal"],
+          ]),
+          answer: "right",
+          hint: "Same top number: bigger bottom means smaller pieces.",
+          explain: `Cut a row into ${cmp[3]} pieces and each piece is smaller than cutting into ${cmp[1]}. So 1/${cmp[1]} wins.` },
+      ];
+    }
+    // fence
+    const tasks = [
+      { id: "walk", kind: "walk", benchmark: "MA.3.GR.2.3",
+        speech: "Walk the boundary with your tape. Tap each side in order.",
+        hint: "Start at the top. The running total grows as you walk." },
+    ];
+    if (spec.shape === "L") {
+      const missing = spec.sides[spec.unlabeled].len;
+      tasks.push({ id: "missing-side", kind: "choice", benchmark: "MA.3.GR.2.4",
+        speech: "One side has no label. How long is it?",
+        options: choiceOptions(rng, [
+          [`${missing} units (${spec.derive})`, "right"],
+          [`${missing + 2} units`, "big"],
+          [`${Math.max(1, missing - 1)} units`, "small"],
+        ]),
+        answer: "right",
+        hint: "Opposite sides must match up. Look at the full height.",
+        explain: `The full side is ${spec.derive.split(" ")[0]}. The labeled part is ${spec.derive.split(" ")[2]}. So the missing part is ${spec.derive} = ${missing}.` });
+    }
+    tasks.push(
+      { id: "perimeter", kind: "number", benchmark: "MA.3.GR.2.3",
+        speech: "Add every side. What is the whole perimeter?",
+        answer: spec.perimeter, unit: "units",
+        hint: `Add them in pairs: ${spec.sides.map((s) => s.len).join(" + ")}.`,
+        explain: `Walking all the way around is ${spec.perimeter} units. That is perimeter — fence around, not blanket inside.` },
+      { id: "gate-unknown", kind: "number", benchmark: "MA.3.AR.2.3",
+        speech: `Fence plus gate makes the perimeter. Fence is ${spec.need}. Gate is □.`,
+        answer: spec.gate, unit: "units",
+        hint: `${spec.need} + □ = ${spec.perimeter}. Count up from ${spec.need}.`,
+        explain: `${spec.need} + ${spec.gate} = ${spec.perimeter}, so the gate is ${spec.gate} units wide.` },
+      { id: "need", kind: "number", benchmark: "MA.3.AR.1.2",
+        speech: "The gate needs no pickets. How many pickets do you buy?",
+        answer: spec.need, unit: "pickets",
+        hint: `Perimeter ${spec.perimeter} minus gate ${spec.gate}.`,
+        explain: `${spec.perimeter} − ${spec.gate} = ${spec.need} pickets. One picket for each unit of fence.` },
+      { id: "multiples", kind: "choice", benchmark: "MA.3.AR.3.2",
+        speech: `Which bundle size can make exactly ${spec.need} pickets?`,
+        options: choiceOptions(rng, [
+          [`Bundles of ${[6, 4, 8].find((b) => spec.need % b === 0)}`, "right"],
+          [`Bundles of ${[8, 5, 7, 9, 6].find((b) => spec.need % b !== 0)}`, "wrong"],
+          ["Only singles work", "singles"],
+        ]),
+        answer: "right",
+        hint: `Count by the bundle size. Do you land exactly on ${spec.need}?`,
+        explain: (() => { const b = [6, 4, 8].find((x) => spec.need % x === 0);
+          return `${spec.need} is a multiple of ${b}: ${spec.need / b} bundles of ${b} make exactly ${spec.need}.`; })() },
+    );
+    return tasks;
+  }
+  function inspectTasks(job) {
+    const spec = job.spec;
+    const rng = builderRng(spec.seed * 17 + 3);
+    if (spec.jobId === "foundation") {
+      return [
+        { id: "recount", kind: "number", benchmark: "MA.3.GR.2.2",
+          speech: "Inspector: recount the blocks. Rows times columns?",
+          answer: spec.area, unit: "blocks",
+          hint: `${spec.h} rows, ${spec.w} blocks in each row.`,
+          explain: `${spec.h} × ${spec.w} = ${spec.area}. The slab is exact.` },
+        { id: "corners", kind: "corner", benchmark: "MA.3.GR.1.1",
+          speech: "Test every corner with the square-corner tool.",
+          hint: "Tap each corner. A square corner fits the tool exactly." },
+      ];
+    }
+    if (spec.jobId === "wall") {
+      const t = spec.tier;
+      const eq = t === 1 ? ["2/4", "1/2"] : ["2/6", "1/3"];
+      return [
+        { id: "equiv-check", kind: "choice", benchmark: "MA.3.FR.2.2",
+          speech: `Inspector: is ${eq[0]} of a row the same as ${eq[1]}?`,
+          options: choiceOptions(rng, [
+            ["Yes — same length, different name", "right"],
+            ["No — more pieces means more wall", "wrong"],
+          ]),
+          answer: "right",
+          hint: "Look at row 2 of your wall. The gap never changed size.",
+          explain: `${eq[0]} fills exactly the ${eq[1]} gap. Same amount, different name.` },
+        { id: "count-pieces", kind: "number", benchmark: "MA.3.FR.1.2",
+          speech: t === 1
+            ? "Row 4 has five quarter-bricks. Five fourths is how many pieces?"
+            : "Row 4 has seven sixth-bricks. Seven sixths is how many pieces?",
+          answer: t === 1 ? 5 : 7, unit: "pieces",
+          hint: "The top number counts the pieces.",
+          explain: t === 1
+            ? "5/4 is five pieces of 1/4 — one whole row and one more quarter."
+            : "7/6 is seven pieces of 1/6 — one whole row and one more sixth." },
+      ];
+    }
+    return [
+      { id: "fence-or-area", kind: "choice", benchmark: "MA.3.GR.2.3",
+        speech: "Inspector: did you build perimeter or area?",
+        options: choiceOptions(rng, [
+          ["Perimeter — fence around the edge", "right"],
+          ["Area — blanket covering the inside", "wrong"],
+        ]),
+        answer: "right",
+        hint: "Your pickets stand on the boundary, not all over the yard.",
+        explain: "Fence around is perimeter. Covering the inside with squares would be area." },
+      { id: "final-count", kind: "number", benchmark: "MA.3.AR.1.2",
+        speech: `Pickets plus gate: ${spec.need} + ${spec.gate} = ?`,
+        answer: spec.perimeter, unit: "units",
+        hint: "That should match the perimeter you walked.",
+        explain: `${spec.need} + ${spec.gate} = ${spec.perimeter}, the whole boundary. The fence reaches all the way around.` },
+    ];
+  }
+
+  /* ---------- visuals for tasks ---------- */
+  function foundationGrid(spec, rowsPlaced) {
+    const cells = [];
+    for (let r = 0; r < spec.h; r++) {
+      for (let c = 0; c < spec.w; c++) {
+        cells.push(`<span class="bld-cell ${rowsPlaced === undefined || r < rowsPlaced ? "filled" : ""}"></span>`);
+      }
+    }
+    return `<div class="bld-grid" style="grid-template-columns:repeat(${spec.w},1fr)"
+      role="img" aria-label="Foundation grid, ${spec.w} blocks wide and ${spec.h} rows tall">${cells.join("")}</div>
+      <p class="bld-dim">${spec.w} blocks wide × ${spec.h} rows</p>`;
+  }
+  function rectVisual(spec, measured) {
+    const w = 420, h = Math.round(420 * spec.h / spec.w);
+    return `<svg class="bld-rect" viewBox="0 0 520 ${h + 90}" role="img"
+        aria-label="Rectangle blueprint">
+      <rect x="50" y="45" width="${w}" height="${h}" class="bld-blueprint"/>
+      ${measured && measured.w ? `<text x="260" y="32" text-anchor="middle" class="bld-svg-label">${spec.w} units</text>` : ""}
+      ${measured && measured.h ? `<text x="492" y="${45 + h / 2}" text-anchor="middle" class="bld-svg-label">${spec.h}</text>` : ""}
+      ${[[50, 45], [470, 45], [470, 45 + h], [50, 45 + h]].map(([x, y]) =>
+        `<path d="M ${x + (x === 50 ? 22 : -22)} ${y} L ${x + (x === 50 ? 22 : -22)} ${y + (y === 45 ? 22 : -22)} L ${x} ${y + (y === 45 ? 22 : -22)}" class="bld-right-mark"/>`).join("")}
+    </svg>`;
+  }
+  function yardPoints(spec) {
+    if (spec.shape === "L") return spec.points;
+    return [[0, 0], [spec.w, 0], [spec.w, spec.h], [0, spec.h]];
+  }
+  function yardSVG(spec, opts = {}) {
+    const pts = yardPoints(spec);
+    const maxX = Math.max(...pts.map((p) => p[0]));
+    const maxY = Math.max(...pts.map((p) => p[1]));
+    const scale = Math.min(440 / maxX, 240 / maxY);
+    const ox = 60, oy = 45;
+    const P = pts.map(([x, y]) => [ox + x * scale, oy + y * scale]);
+    const sides = spec.sides.map((side, i) => {
+      const a = P[i], b = P[(i + 1) % P.length];
+      const cx = P.reduce((sum, p) => sum + p[0], 0) / P.length;
+      const cy = P.reduce((sum, p) => sum + p[1], 0) / P.length;
+      let mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      const dx = mx - cx, dy = my - cy;
+      const dist = Math.hypot(dx, dy) || 1;
+      mx += (dx / dist) * 20; my += (dy / dist) * 20 + 6;
+      const placed = opts.placedPerSide ? opts.placedPerSide[i] : 0;
+      const needSide = side.len - (i === spec.gateSide ? spec.gate : 0);
+      const frac = needSide ? Math.min(1, placed / side.len) : 0;
+      const fx = a[0] + (b[0] - a[0]) * frac, fy = a[1] + (b[1] - a[1]) * frac;
+      const walked = opts.walked !== undefined && i < opts.walked;
+      const isGate = i === spec.gateSide;
+      return `
+        <line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"
+          class="bld-yard-side ${walked ? "walked" : ""} ${opts.currentSide === i ? "current" : ""}"/>
+        ${frac > 0 ? `<line x1="${a[0]}" y1="${a[1]}" x2="${fx}" y2="${fy}" class="bld-fence-built"/>` : ""}
+        <text x="${mx}" y="${my}" text-anchor="middle" class="bld-svg-label">
+          ${side.unlabeled && !opts.revealMissing ? "?" : side.len}${isGate ? " (gate here)" : ""}</text>`;
+    }).join("");
+    return `<svg class="bld-yard" viewBox="0 0 560 ${oy + maxY * scale + 45}" role="img"
+      aria-label="Yard outline with side lengths">${sides}</svg>`;
+  }
+  function brickBar(den, label) {
+    return `<span class="bld-brick" style="width:${100 / den}%">${label || `1/${den}`}</span>`;
+  }
+  function wallRowHTML(spec, rowIdx, placed, rowsDone) {
+    const row = spec.rows[rowIdx];
+    const sum = placed.reduce((s, d) => fracAdd(s, [1, d]), [0, 1]);
+    const targetW = (row.target[0] / row.target[1]) * 100;
+    const scale = targetW > 100 ? 100 / targetW : 1;
+    const pieces = placed.map((d) =>
+      `<span class="bld-brick placed" style="width:${(100 / d) * scale}%">1/${d}</span>`).join("");
+    const gapW = Math.max(0, targetW - (sum[0] / sum[1]) * 100) * scale;
+    const over = fracCmp(sum, row.target) > 0;
+    return `<div class="bld-wall">
+      ${rowsDone.map((done, i) => `<div class="bld-row done-row">
+        <span class="bld-row-label">Row ${i + 1} ✓</span>
+        <span class="bld-row-track">${done.map((d) =>
+          `<span class="bld-brick placed" style="width:${(100 / d) * (spec.rows[i].target[0] > spec.rows[i].target[1] ? spec.rows[i].target[1] / spec.rows[i].target[0] : 1)}%">1/${d}</span>`).join("")}</span>
+      </div>`).join("")}
+      <div class="bld-row">
+        <span class="bld-row-label">Row ${rowIdx + 1}</span>
+        <span class="bld-row-track ${over ? "over" : ""}">
+          ${pieces}
+          ${gapW > 0.5 ? `<span class="bld-gap" style="width:${gapW}%">gap</span>` : ""}
+        </span>
+      </div>
+      <p class="bld-dim">Filled: ${placed.length && placed.every((d) => d === placed[0])
+        ? `${placed.length}/${placed[0]}` : fracText(sum)} of a row · Goal: ${fracText(row.target)}${over ? " — too much! Take a brick down." : ""}</p>
+    </div>`;
+  }
+
+  /* ---------- task rendering & answering ---------- */
+  function taskState(job, task) {
+    job.attempts[task.id] = job.attempts[task.id] || { tries: 0, done: false, custom: {} };
+    return job.attempts[task.id];
+  }
+  function recordAnswer(job, task, correct) {
+    const st = taskState(job, task);
+    st.tries++;
+    logDecision({ job: job.spec.jobId, phase: job.phase,
+      benchmark: task.benchmark, tier: job.spec.tier,
+      correctFirst: correct && st.tries === 1,
+      correct, hint: !!job.hints[task.id], kind: task.kind });
+    if (correct) st.done = true;
+    return st;
+  }
+  function renderTask(job, task) {
+    const st = taskState(job, task);
+    let visual = "";
+    if (job.spec.jobId === "foundation" && task.id !== "measure") {
+      visual = task.visual === "rect-parallel"
+        ? rectVisual(job.spec, { w: true, h: true })
+        : foundationGrid(job.spec);
+    }
+    if (job.spec.jobId === "fence" && task.kind !== "walk") {
+      visual = yardSVG(job.spec, { revealMissing: job.phase === "inspect" || !!taskState(job, { id: "missing-side" }).done });
+    }
+    let body = "";
+    if (st.done) {
+      body = `<p class="bld-explain">✅ ${esc(task.explain || "Done!")}</p>
+        <div class="btn-row"><button type="button" class="btn" data-act="next-step" data-testid="next-step">Next ➜</button></div>`;
+    } else if (task.kind === "choice") {
+      body = `<div class="bld-choices">
+        ${task.options.map((o, i) => `<button type="button" class="choice bld-choice"
+          data-act="answer-choice" data-task="${task.id}" data-value="${i}">${esc(o.label)}</button>`).join("")}
+      </div>`;
+    } else if (task.kind === "number") {
+      body = `<form class="bld-number-form" data-task="${task.id}">
+        <label class="sr-only" for="bld-num">Your answer in ${esc(task.unit || "units")}</label>
+        <input id="bld-num" data-testid="number-input" type="number" inputmode="numeric"
+          min="0" max="999" autocomplete="off">
+        <span class="bld-unit">${esc(task.unit || "")}</span>
+        <button type="submit" class="btn" data-testid="number-check">Check</button>
+      </form>`;
+    } else if (task.kind === "measure") {
+      const m = st.custom;
+      body = `${rectVisual(job.spec, m)}
+        <div class="btn-row">
+          <button type="button" class="btn ghost" data-act="measure" data-side="w" ${m.w ? "disabled" : ""}>📏 Measure width</button>
+          <button type="button" class="btn ghost" data-act="measure" data-side="h" ${m.h ? "disabled" : ""}>📏 Measure height</button>
+          ${m.w && m.h ? `<button type="button" class="btn" data-act="next-step" data-testid="next-step">Next ➜</button>` : ""}
+        </div>`;
+    } else if (task.kind === "corner") {
+      const tested = st.custom.tested || [];
+      body = `${rectVisual(job.spec, { w: true, h: true })}
+        <div class="btn-row">
+          ${["top-left", "top-right", "bottom-right", "bottom-left"].map((c, i) =>
+            `<button type="button" class="btn ghost" data-act="corner" data-corner="${i}"
+              ${tested.includes(i) ? "disabled" : ""}>${tested.includes(i) ? "✓" : "📐"} ${c} corner</button>`).join("")}
+          ${tested.length === 4 ? `<button type="button" class="btn" data-act="next-step" data-testid="next-step">Next ➜</button>` : ""}
+        </div>
+        ${tested.length ? `<p class="bld-explain">Square corner! It fits the tool exactly. (${tested.length} of 4)</p>` : ""}`;
+    } else if (task.kind === "saw") {
+      const stage = st.custom.stage || 0;
+      const pieces = stage === 0 ? [2] : stage === 1 ? [4, 4] : [8, 8, 8, 8];
+      body = `<div class="bld-saw-row" role="img" aria-label="A brick being cut into equal pieces">
+          ${pieces.map((d) => brickBar(d)).join("")}
+        </div>
+        <p class="bld-dim">${stage === 0 ? "One half-brick: 1/2 of a row"
+          : stage === 1 ? "Cut in half: 2/4 — same length!"
+          : "Cut again: 4/8 — still the same length! 1/2 = 2/4 = 4/8"}</p>
+        <div class="btn-row">
+          ${stage < 2
+            ? `<button type="button" class="btn coral" data-act="saw" data-testid="saw">🪚 Cut every piece in half</button>`
+            : `<button type="button" class="btn" data-act="next-step" data-testid="next-step">Next ➜</button>`}
+        </div>`;
+    } else if (task.kind === "tape") {
+      const den = task.den;
+      body = `<div class="bld-tape" role="group" aria-label="Tape measure from 0 to 1">
+        ${Array.from({ length: den + 1 }, (_, i) => `
+          <button type="button" class="bld-tape-tick" style="left:${(i / den) * 100}%"
+            data-act="tape" data-task="${task.id}" data-value="${i}"
+            aria-label="Mark ${i === 0 ? "0" : i === den ? "1" : `${i}/${den}`}">
+            <span>${i === 0 ? "0" : i === den ? "1" : `${i}/${den}`}</span>
+          </button>`).join("")}
+        <span class="bld-tape-line"></span>
+      </div>`;
+    } else if (task.kind === "walk") {
+      const walked = st.custom.walked || 0;
+      const total = job.spec.sides.slice(0, walked).reduce((s, x) => s + x.len, 0);
+      body = `${yardSVG(job.spec, { walked, currentSide: walked })}
+        <p class="bld-dim">Walked so far: <strong>${total} units</strong> (${walked} of ${job.spec.sides.length} sides)</p>
+        <div class="btn-row">
+          ${job.spec.sides.map((side, i) => `<button type="button" class="btn ghost"
+            data-act="walk" data-side="${i}" ${i < walked ? "disabled" : ""}>
+            ${i < walked ? "✓" : "👣"} ${esc(side.label)} side</button>`).join("")}
+          ${walked === job.spec.sides.length
+            ? `<button type="button" class="btn" data-act="next-step" data-testid="next-step">Next ➜</button>` : ""}
+        </div>`;
+    }
+    return `<section class="card bld-card">
+      ${speech(job.phase === "inspect" ? "Inspector" : "Builder",
+        job.phase === "inspect" ? "🦉" : "👷", task.speech)}
+      ${visual}
+      ${body}
+      ${feedbackHTML(job)}
+      ${st.done ? "" : hintButton(job, task)}
+    </section>`;
+  }
+
+  /* ---------- buy phase: shop, estimate, receipt ---------- */
+  function needRemaining(job) {
+    return Math.max(0, job.spec.need - state.inventory[job.spec.material]);
+  }
+  function renderBuy(job) {
+    const spec = job.spec;
+    const catalog = CATALOGS[spec.material];
+    const totals = cartTotals(job.cart, catalog);
+    const need = needRemaining(job);
+    if (job.receipt) return renderReceipt(job);
+    if (job.estimateTask) return renderEstimate(job);
+    return `<section class="card bld-card">
+      ${speech("Trader", "🧔", `Welcome! You need ${need} more ${MATERIAL_LABEL[spec.material]}.`)}
+      <p class="big-text">Pick packs. Bigger packs can be cheaper for each one.
+      You have <strong>🪙 ${state.coins}</strong> coins.</p>
+      <div class="bld-shop">
+        ${catalog.map((item) => `
+        <div class="bld-shop-item">
+          <div><strong>${esc(item.label)}</strong>
+            <span class="bld-price">🪙 ${item.price}</span></div>
+          <div class="bld-stepper">
+            <button type="button" class="bld-step-btn" data-act="cart-minus"
+              data-pack="${item.id}" aria-label="Remove one ${esc(item.label)}"
+              ${(job.cart[item.id] || 0) === 0 ? "disabled" : ""}>−</button>
+            <span class="bld-cart-qty" data-testid="qty-${item.id}">${job.cart[item.id] || 0}</span>
+            <button type="button" class="bld-step-btn" data-act="cart-plus"
+              data-pack="${item.id}" data-testid="plus-${item.id}"
+              aria-label="Add one ${esc(item.label)}">+</button>
+          </div>
+        </div>`).join("")}
+      </div>
+      <p class="bld-dim" data-testid="cart-items">In your cart: ${totals.items} ${MATERIAL_LABEL[spec.material]} (need ${need})</p>
+      ${feedbackHTML(job)}
+      ${job.hints.shop ? `<p class="bld-hint">🦉 Inspector: Compare the price for each single one. A pack of 6 for 12 coins is 2 coins each.</p>`
+        : `<button type="button" class="btn ghost bld-hint-btn" data-act="hint-shop">🦉 Ask the inspector</button>`}
+      <div class="btn-row">
+        <button type="button" class="btn coral" data-act="ask-receipt" data-testid="ask-receipt"
+          ${totals.items >= need && totals.items > 0 ? "" : "disabled"}>🧾 Ask for the receipt</button>
+        ${state.coins < 20 ? `<button type="button" class="btn ghost" data-act="loan">🤝 Ask the client for a loan (+${LOAN_AMOUNT})</button>` : ""}
+      </div>
+      ${totals.items < need ? `<p class="bld-dim">Add ${need - totals.items} more to cover the job.</p>` : ""}
+    </section>`;
+  }
+  function renderEstimate(job) {
+    const est = job.estimateTask;
+    return `<section class="card bld-card">
+      ${speech("Builder", "👷", "Before I look: about how much should it cost?")}
+      <p class="big-text">Round your cart total to the nearest 10. That is your size-check.</p>
+      <div class="bld-choices">
+        ${est.options.map((o) => `<button type="button" class="choice bld-choice"
+          data-act="estimate" data-value="${o}">About 🪙 ${o}</button>`).join("")}
+      </div>
+      ${feedbackHTML(job)}
+    </section>`;
+  }
+  function renderReceipt(job) {
+    const r = job.receipt;
+    const canAfford = state.coins >= r.total;
+    return `<section class="card bld-card">
+      ${speech("Trader", "🧔", job.checkMode
+        ? "Check every line. Tap a line that looks wrong."
+        : "Here is your receipt, friend!")}
+      <div class="bld-receipt" data-testid="receipt">
+        <h3>🧾 Receipt</h3>
+        ${r.lines.map((line, i) => `
+          <button type="button" class="bld-receipt-line ${job.fixLine === i ? "fixing" : ""}"
+            data-act="receipt-line" data-line="${i}" ${job.checkMode ? "" : "disabled"}>
+            <span>${esc(line.label)} × ${line.packs} packs</span>
+            <span>${line.packs} × 🪙${line.unitPrice} = <strong>🪙${line.lineTotal}</strong></span>
+          </button>`).join("")}
+        <div class="bld-receipt-total"><span>Total</span><strong>🪙 ${r.total}</strong></div>
+        <p class="bld-dim">Your estimate was about 🪙 ${job.estimateTask ? job.estimateTask.answer : "—"}.
+        You have 🪙 ${state.coins}.</p>
+      </div>
+      ${job.fixLine >= 0 ? `
+        <form class="bld-number-form" data-fix-form="1">
+          <label for="bld-fix">What should that line really cost?</label>
+          <input id="bld-fix" data-testid="fix-input" type="number" inputmode="numeric" min="0" max="999">
+          <span class="bld-unit">coins</span>
+          <button type="submit" class="btn" data-testid="fix-check">Tell the trader</button>
+        </form>` : ""}
+      ${feedbackHTML(job)}
+      <div class="btn-row">
+        ${!job.checkMode && !job.receiptChecked ? `
+          <button type="button" class="btn grape" data-act="check-receipt" data-testid="check-receipt">🔍 Check receipt</button>` : ""}
+        ${job.checkMode ? `
+          <button type="button" class="btn ghost" data-act="receipt-all-right" data-testid="all-right">✓ All lines look right</button>` : ""}
+        ${!job.checkMode ? `
+          <button type="button" class="btn" data-act="pay" data-testid="pay" ${canAfford ? "" : "disabled"}>
+            🪙 Pay ${r.total} coins</button>` : ""}
+        ${!canAfford && !job.checkMode ? `
+          <button type="button" class="btn ghost" data-act="loan">🤝 Ask the client for a loan (+${LOAN_AMOUNT})</button>` : ""}
+      </div>
+    </section>`;
+  }
+
+  /* ---------- build phase ---------- */
+  function renderBuild(job) {
+    const spec = job.spec;
+    if (spec.jobId === "foundation") {
+      const placed = job.build.rowsPlaced;
+      const blocksLeft = state.inventory.blocks;
+      return `<section class="card bld-card">
+        ${speech("Builder", "👷", `Lay the slab: ${spec.h} rows of ${spec.w} blocks.`)}
+        ${foundationGrid(spec, placed)}
+        <p class="bld-dim" data-testid="build-count">${placed} × ${spec.w} = ${placed * spec.w} blocks laid · ${blocksLeft} blocks left</p>
+        ${feedbackHTML(job)}
+        <div class="btn-row">
+          ${placed < spec.h ? `<button type="button" class="btn coral" data-act="place-row" data-testid="place-row">🧱 Place a row of ${spec.w}</button>` : ""}
+          ${placed > 0 && placed < spec.h ? `<button type="button" class="btn ghost" data-act="undo-row">↩ Take row back</button>` : ""}
+          ${placed === spec.h ? `<button type="button" class="btn" data-act="to-inspect" data-testid="to-inspect">🔍 Call the inspector</button>` : ""}
+        </div>
+      </section>`;
+    }
+    if (spec.jobId === "wall") {
+      const rowIdx = job.build.row;
+      if (rowIdx >= spec.rows.length) {
+        return `<section class="card bld-card">
+          ${speech("Builder", "👷", "The wall is up! Every row is exact.")}
+          ${wallRowHTML(spec, spec.rows.length - 1, [], job.build.rowsDone.slice(0, -1))}
+          <div class="btn-row"><button type="button" class="btn" data-act="to-inspect" data-testid="to-inspect">🔍 Call the inspector</button></div>
+        </section>`;
+      }
+      const row = spec.rows[rowIdx];
+      const sum = job.build.placed.reduce((s, d) => fracAdd(s, [1, d]), [0, 1]);
+      const complete = fracEq(sum, row.target);
+      return `<section class="card bld-card">
+        ${speech("Builder", "👷", row.label)}
+        ${wallRowHTML(spec, rowIdx, job.build.placed, job.build.rowsDone)}
+        <p class="bld-dim">Bricks left in your box: ${state.inventory.bricks}</p>
+        <div class="bld-tray" role="group" aria-label="Brick tray">
+          ${row.tray.map((d) => `<button type="button" class="bld-tray-btn"
+            data-act="place-brick" data-den="${d}" data-testid="brick-${d}"
+            ${complete ? "disabled" : ""}>
+            <span class="bld-brick" style="width:${Math.round(150 / d)}px">${d >= 8 ? "" : `1/${d}`}</span>
+            <span>place 1/${d}</span></button>`).join("")}
+        </div>
+        ${feedbackHTML(job)}
+        <div class="btn-row">
+          ${job.build.placed.length ? `<button type="button" class="btn ghost" data-act="undo-brick">↩ Take last brick down</button>` : ""}
+          ${complete ? `<button type="button" class="btn" data-act="next-row" data-testid="next-row">
+            ${rowIdx === spec.rows.length - 1 ? "Finish the wall ➜" : "Next row ➜"}</button>` : ""}
+        </div>
+      </section>`;
+    }
+    // fence
+    const placed = job.build.placedPerSide;
+    const totalPlaced = placed.reduce((s, x) => s + x, 0);
+    const complete = totalPlaced >= spec.need;
+    return `<section class="card bld-card">
+      ${speech("Builder", "👷", "Stand the pickets on the boundary. Leave the gate gap!")}
+      ${yardSVG(spec, { placedPerSide: placed, revealMissing: true })}
+      <p class="bld-dim" data-testid="build-count">${totalPlaced} of ${spec.need} pickets standing · ${state.inventory.pickets} left in the bundle</p>
+      ${feedbackHTML(job)}
+      <div class="btn-row">
+        ${spec.sides.map((side, i) => {
+          const needSide = side.len - (i === spec.gateSide ? spec.gate : 0);
+          const left = needSide - placed[i];
+          return `<button type="button" class="btn ghost" data-act="place-pickets"
+            data-side="${i}" data-testid="side-${i}" ${left <= 0 ? "disabled" : ""}>
+            ${left <= 0 ? "✓" : "🚧"} ${esc(side.label)} side${left > 0 ? ` (${left} to go)` : ""}</button>`;
+        }).join("")}
+        ${totalPlaced > 0 && !complete ? `<button type="button" class="btn ghost" data-act="undo-pickets">↩ Take last pickets down</button>` : ""}
+        ${complete ? `<button type="button" class="btn" data-act="to-inspect" data-testid="to-inspect">🔍 Call the inspector</button>` : ""}
+      </div>
+    </section>`;
+  }
+
+  /* ---------- done / home ---------- */
+  function finishJob(job) {
+    const spec = job.spec;
+    // Sell back leftovers once, at a small loss.
+    if (!job.sellbackDone) {
+      job.sellbackDone = true;
+      const leftover = state.inventory[spec.material];
+      if (leftover > 0) {
+        const back = leftover * SELLBACK_PER_UNIT[spec.material];
+        state.coins += back;
+        job.netSpent = job.spent - back;
+        job.sellback = { leftover, back };
+        state.inventory[spec.material] = 0;
+      } else {
+        job.netSpent = job.spent;
+      }
+    }
+    job.phase = "done";
+    const stars = starsForJob(job, spec);
+    const prevBest = state.bestStars[spec.jobId] || 0;
+    if (stars > prevBest) {
+      state.bestStars[spec.jobId] = stars;
+      if (ctx && ctx.awardStars) ctx.awardStars(stars - prevBest);
+    }
+    logDecision({ job: spec.jobId, phase: "done", benchmark: "job-complete",
+      tier: spec.tier, correctFirst: true, correct: true, hint: false,
+      kind: "done", stars, netSpent: job.netSpent });
+    save();
+    if (ctx && ctx.confetti) ctx.confetti(90);
+    if (ctx && ctx.soundGood) ctx.soundGood();
+  }
+  function renderDone(job) {
+    const spec = job.spec;
+    const stars = starsForJob(job, spec);
+    const idx = jobIndex(spec.jobId);
+    const next = BUILDER_JOBS[idx + 1];
+    return `<section class="card bld-card bld-done">
+      ${speech("Inspector", "🦉", "Solid work. This part of the house is done!")}
+      ${houseSVG(next && next.id)}
+      <p class="bld-stars" data-testid="job-stars" aria-label="${stars} of 3 stars">
+        ${"⭐".repeat(stars)}${"☆".repeat(3 - stars)}</p>
+      <ul class="bld-star-reasons">
+        <li>⭐ Finished the job</li>
+        <li>${job.netSpent <= spec.allowance && !job.loanUsed ? "⭐" : "☆"}
+          Within budget (spent 🪙 ${job.netSpent} of 🪙 ${spec.allowance} allowed)</li>
+        <li>${job.sharpEye ? "⭐" : "☆"} Sharp Eye — checked the receipt like a detective</li>
+      </ul>
+      ${job.sellback ? `<p class="bld-dim">Sold back ${job.sellback.leftover} leftover ${MATERIAL_LABEL[spec.material]} for 🪙 ${job.sellback.back}.</p>` : ""}
+      <p class="big-text">Coins left: <strong>🪙 ${state.coins}</strong></p>
+      <div class="btn-row">
+        ${next ? `<button type="button" class="btn coral" data-act="open-job" data-job="${next.id}" data-testid="next-job">
+          Next job: ${next.icon} ${next.title} ➜</button>`
+          : `<button type="button" class="btn coral" data-act="new-house" data-testid="new-house">
+            🏠 Build another house (trickier numbers)</button>`}
+        <button type="button" class="btn ghost" data-act="home">🏠 House plot</button>
+      </div>
+    </section>`;
+  }
+  function renderHome() {
+    load();
+    const nextJob = BUILDER_JOBS.find((j) => {
+      const job = state.jobs[j.id];
+      return !job || job.phase !== "done";
+    });
+    return `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-nav="map">🍕 Math</button>
+      <h1>🏠 Build-a-House</h1>
+    </div>
+    <section class="card bld-card">
+      ${speech("Builder", "👷", housesDone()
+        ? "House finished! Want to build another one?"
+        : "Plan it, buy it, check the receipt, build it.")}
+      ${houseSVG(nextJob && nextJob.id)}
+      ${hud()}
+      <div class="bld-jobs">
+        ${BUILDER_JOBS.map((def, i) => {
+          const job = state.jobs[def.id];
+          const done = job && job.phase === "done";
+          const locked = !isUnlocked(def.id);
+          const stars = done ? starsForJob(job, job.spec) : 0;
+          return `<button type="button" class="level-card bld-job-card ${done ? "done" : ""}"
+              data-act="open-job" data-job="${def.id}" data-testid="job-${def.id}"
+              ${locked ? "disabled" : ""}>
+            <span class="num">${i + 1}</span>
+            ${done ? `<span class="done-badge">${"⭐".repeat(stars)}</span>` : ""}
+            <span class="icon">${locked ? "🔒" : def.icon}</span>
+            <h2>${def.title}</h2><p>${def.blurb}</p>
+            <p><strong>${locked ? "Finish the job before this one"
+              : done ? "Done — solid on the house ✓"
+              : job ? `Keep going: ${BUILDER_PHASES.find((p) => p.id === job.phase).label}`
+              : "Start this job ➜"}</strong></p>
+          </button>`;
+        }).join("")}
+      </div>
+      ${state.receiptsPaid ? `<p class="bld-dim">🧾 Receipts checked: ${state.receiptsChecked} of ${state.receiptsPaid} paid ·
+        overcharges caught: ${state.overchargesCaught}</p>` : ""}
+      <div class="btn-row">
+        ${housesDone() ? `<button type="button" class="btn coral" data-act="new-house" data-testid="new-house">🏠 Build another house (trickier numbers)</button>` : ""}
+        <button type="button" class="btn ghost" data-act="restart">↺ Start this house over</button>
+      </div>
+    </section>`;
+  }
+  function renderJob(id) {
+    load();
+    const def = jobDef(id);
+    if (!def || !isUnlocked(id)) return renderHome();
+    const job = ensureJob(id);
+    let body = "";
+    if (job.phase === "plan" || job.phase === "inspect") {
+      const tasks = job.phase === "plan" ? planTasks(job) : inspectTasks(job);
+      const task = tasks[Math.min(job.step, tasks.length - 1)];
+      body = renderTask(job, task);
+    } else if (job.phase === "buy") body = renderBuy(job);
+    else if (job.phase === "build") body = renderBuild(job);
+    else body = renderDone(job);
+    return `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-act="home">🏠 House plot</button>
+      <h1>${def.icon} ${def.title}</h1>
+    </div>
+    ${phasePills(job)}
+    ${hud()}
+    ${body}`;
+  }
+
+  /* ---------- actions ---------- */
+  let currentJobId = null;
+  function rerender() {
+    if (!container) return;
+    container.innerHTML = currentJobId ? renderJob(currentJobId) : renderHome();
+    save();
+  }
+  function currentJob() { return currentJobId ? ensureJob(currentJobId) : null; }
+  function currentTask(job) {
+    const tasks = job.phase === "plan" ? planTasks(job) : inspectTasks(job);
+    return tasks[Math.min(job.step, tasks.length - 1)];
+  }
+  function advanceStep(job) {
+    const tasks = job.phase === "plan" ? planTasks(job) : inspectTasks(job);
+    job.feedback = "";
+    if (job.step < tasks.length - 1) {
+      job.step++;
+    } else if (job.phase === "plan") {
+      job.phase = "buy"; job.step = 0;
+    } else if (job.phase === "inspect") {
+      finishJob(job);
+    }
+  }
+  function wrongFeedback(job, task) {
+    const st = taskState(job, task);
+    job.feedback = st.tries >= 2 && task.hint
+      ? `Not yet. Inspector hint: ${task.hint}`
+      : "Not yet — look at the picture and try again. Mistakes are how builders learn.";
+    if (ctx && ctx.soundTry) ctx.soundTry();
+  }
+
+  function onClick(e) {
+    if (!e.target.closest(".bld-card")) return;
+    const el = e.target.closest("[data-act]");
+    if (!el || el.disabled) return;
+    const act = el.dataset.act;
+    load();
+    const job = currentJob();
+
+    if (act === "open-job") {
+      const id = el.dataset.job;
+      if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: id });
+      else { currentJobId = id; rerender(); }
+      return;
+    }
+    if (act === "home") {
+      if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: "" });
+      else { currentJobId = null; rerender(); }
+      return;
+    }
+    if (act === "restart" || act === "new-house") {
+      const doIt = () => {
+        if (act === "new-house") {
+          const keep = { bestStars: state.bestStars, log: state.log,
+            receiptsChecked: state.receiptsChecked,
+            receiptsPaid: state.receiptsPaid,
+            overchargesCaught: state.overchargesCaught };
+          const tier = Math.min(2, state.tier + 1);
+          const house = state.house + 1;
+          state = Object.assign(newBuilderState(state.seedBase + house * 131), keep);
+          state.house = house; state.tier = tier;
+          state.coins = START_BUDGET[tier];
+        } else {
+          const keep = { bestStars: state.bestStars, log: state.log };
+          const { house, tier, seedBase } = state;
+          state = Object.assign(newBuilderState(seedBase), keep);
+          state.house = house; state.tier = tier;
+          state.coins = START_BUDGET[tier];
+        }
+        currentJobId = null;
+        if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: "" });
+        rerender();
+      };
+      if (act === "restart" && ctx && ctx.confirmDialog) {
+        ctx.confirmDialog({ title: "Start this house over?",
+          message: "Coins, materials and job progress for this house will reset. Stars you already earned stay.",
+          confirmLabel: "Start over", cancelLabel: "Keep building" })
+          .then((ok) => { if (ok) doIt(); });
+      } else doIt();
+      return;
+    }
+    if (!job) return;
+    const spec = job.spec;
+
+    if (act === "hint") {
+      const task = currentTask(job);
+      if (!job.hints[task.id]) {
+        job.hints[task.id] = true;
+        logDecision({ job: spec.jobId, phase: job.phase,
+          benchmark: task.benchmark, tier: spec.tier, correctFirst: false,
+          correct: false, hint: true, kind: "hint" });
+      }
+      rerender(); return;
+    }
+    if (act === "hint-shop") { job.hints.shop = true; rerender(); return; }
+    if (act === "next-step") { advanceStep(job); rerender(); return; }
+    if (act === "answer-choice") {
+      const task = currentTask(job);
+      const chosen = task.options[+el.dataset.value];
+      const correct = !!chosen && chosen.value === task.answer;
+      recordAnswer(job, task, correct);
+      job.feedback = correct ? "" : "";
+      if (!correct) wrongFeedback(job, task);
+      else if (ctx && ctx.soundGood) ctx.soundGood();
+      rerender(); return;
+    }
+    if (act === "measure") {
+      const task = currentTask(job);
+      const st = taskState(job, task);
+      st.custom[el.dataset.side] = true;
+      if (st.custom.w && st.custom.h && !st.done) {
+        recordAnswer(job, task, true);
+        task.explain = `Width ${spec.w} units, height ${spec.h} units. Tape measures tell the truth.`;
+        st.done = true;
+      }
+      job.feedback = "";
+      rerender(); return;
+    }
+    if (act === "corner") {
+      const task = currentTask(job);
+      const st = taskState(job, task);
+      st.custom.tested = st.custom.tested || [];
+      if (!st.custom.tested.includes(+el.dataset.corner)) {
+        st.custom.tested.push(+el.dataset.corner);
+      }
+      if (st.custom.tested.length === 4 && !st.done) {
+        recordAnswer(job, task, true);
+        task.explain = "All four corners are square corners. Opposite sides are parallel, neighbours are perpendicular.";
+        st.done = true;
+      }
+      rerender(); return;
+    }
+    if (act === "saw") {
+      const task = currentTask(job);
+      const st = taskState(job, task);
+      st.custom.stage = (st.custom.stage || 0) + 1;
+      if (st.custom.stage >= 2 && !st.done) {
+        recordAnswer(job, task, true);
+        task.explain = "1/2 = 2/4 = 4/8. Cutting changes the name, never the amount.";
+        st.done = true;
+      }
+      if (ctx && ctx.soundGood) ctx.soundGood();
+      rerender(); return;
+    }
+    if (act === "tape") {
+      const task = currentTask(job);
+      const correct = +el.dataset.value === task.target[0];
+      recordAnswer(job, task, correct);
+      if (!correct) wrongFeedback(job, task);
+      else if (ctx && ctx.soundGood) ctx.soundGood();
+      job.feedback = correct ? "" : job.feedback;
+      rerender(); return;
+    }
+    if (act === "walk") {
+      const task = currentTask(job);
+      const st = taskState(job, task);
+      const walked = st.custom.walked || 0;
+      if (+el.dataset.side === walked) {
+        st.custom.walked = walked + 1;
+        job.feedback = "";
+        if (st.custom.walked === spec.sides.length && !st.done) {
+          recordAnswer(job, task, true);
+          task.explain = `You walked the whole boundary: ${spec.perimeter} units. That walk is the perimeter.`;
+          st.done = true;
+        }
+      } else {
+        job.feedback = "Walk in order, side by side, so no side is missed.";
+        if (ctx && ctx.soundTry) ctx.soundTry();
+      }
+      rerender(); return;
+    }
+
+    /* buy */
+    if (act === "cart-plus" || act === "cart-minus") {
+      const id = el.dataset.pack;
+      job.cart[id] = Math.max(0, (job.cart[id] || 0) + (act === "cart-plus" ? 1 : -1));
+      job.feedback = "";
+      rerender(); return;
+    }
+    if (act === "loan") {
+      state.coins += LOAN_AMOUNT;
+      state.loans++;
+      job.loanUsed = true;
+      job.feedback = `The client lends you ${LOAN_AMOUNT} coins. The house must go on!`;
+      logDecision({ job: spec.jobId, phase: "buy", benchmark: "economy-loan",
+        tier: spec.tier, correctFirst: false, correct: false, hint: false, kind: "loan" });
+      rerender(); return;
+    }
+    if (act === "ask-receipt") {
+      const catalog = CATALOGS[spec.material];
+      const totals = cartTotals(job.cart, catalog);
+      const rng = builderRng(spec.seed * 101 + job.buyRound * 17 + state.house);
+      job.estimateTask = estimateOptions(totals.cost, rng);
+      job.estimateTries = 0;
+      job.feedback = "";
+      rerender(); return;
+    }
+    if (act === "estimate") {
+      const correct = +el.dataset.value === job.estimateTask.answer;
+      job.estimateTries = (job.estimateTries || 0) + 1;
+      logDecision({ job: spec.jobId, phase: "buy", benchmark: "MA.3.NSO.1.4",
+        tier: spec.tier, correctFirst: correct && job.estimateTries === 1,
+        correct, hint: false, kind: "estimate" });
+      if (!correct) {
+        job.feedback = "Round to the nearest 10. Look at the ones digit of your cart total.";
+        if (ctx && ctx.soundTry) ctx.soundTry();
+        rerender(); return;
+      }
+      const catalog = CATALOGS[spec.material];
+      const rng = builderRng(spec.seed * 211 + job.buyRound * 31 + state.house * 7);
+      job.receipt = makeReceipt(job.cart, catalog, rng);
+      job.checkMode = false;
+      job.receiptChecked = false;
+      job.fixLine = -1;
+      job.feedback = "";
+      rerender(); return;
+    }
+    if (act === "check-receipt") {
+      job.checkMode = true;
+      job.feedback = "";
+      rerender(); return;
+    }
+    if (act === "receipt-line") {
+      if (!job.checkMode) return;
+      const idx = +el.dataset.line;
+      const r = job.receipt;
+      if (r.error && r.error.lineIndex === idx) {
+        job.fixLine = idx;
+        job.feedback = "Good eye! That line looks wrong. What should it cost?";
+      } else {
+        job.feedback = "That line is correct. Check the others: packs × price.";
+        logDecision({ job: spec.jobId, phase: "buy", benchmark: "MA.3.AR.2.2",
+          tier: spec.tier, correctFirst: false, correct: false,
+          hint: false, kind: "receipt-line" });
+        if (ctx && ctx.soundTry) ctx.soundTry();
+      }
+      rerender(); return;
+    }
+    if (act === "receipt-all-right") {
+      const r = job.receipt;
+      if (r.error) {
+        job.feedback = "Hmm, one line is hiding a mistake. Multiply each line again.";
+        logDecision({ job: spec.jobId, phase: "buy", benchmark: "MA.3.AR.2.2",
+          tier: spec.tier, correctFirst: false, correct: false,
+          hint: false, kind: "receipt-all-right" });
+        if (ctx && ctx.soundTry) ctx.soundTry();
+      } else {
+        job.checkMode = false;
+        job.receiptChecked = true;
+        job.sharpEye = true;
+        job.feedback = "You checked every line — the receipt is honest. Sharp Eye!";
+        logDecision({ job: spec.jobId, phase: "buy", benchmark: "MA.3.AR.2.2",
+          tier: spec.tier, correctFirst: true, correct: true,
+          hint: false, kind: "receipt-confirmed" });
+        if (ctx && ctx.soundGood) ctx.soundGood();
+      }
+      rerender(); return;
+    }
+    if (act === "pay") {
+      const r = job.receipt;
+      if (state.coins < r.total) {
+        job.feedback = "Not enough coins. Ask the client for a loan.";
+        rerender(); return;
+      }
+      state.coins -= r.total;
+      job.spent += r.total;
+      const totals = cartTotals(job.cart, CATALOGS[spec.material]);
+      state.inventory[spec.material] += totals.items;
+      state.receiptsPaid++;
+      if (job.receiptChecked) state.receiptsChecked++;
+      const blindOvercharge = r.error && !job.receiptChecked ? r.error.overcharge : 0;
+      logDecision({ job: spec.jobId, phase: "buy", benchmark: "MA.3.AR.1.2",
+        tier: spec.tier, correctFirst: !blindOvercharge,
+        correct: !blindOvercharge, hint: false,
+        kind: blindOvercharge ? "pay-blind-overcharge" : "pay" });
+      job.cart = {};
+      job.receipt = null;
+      job.estimateTask = null;
+      job.buyRound++;
+      job.phase = "build";
+      job.feedback = blindOvercharge
+        ? `Paid. Hmm — the trader kept ${blindOvercharge} extra coins. Checking the receipt catches that!`
+        : "Paid! Materials delivered to your plot.";
+      rerender(); return;
+    }
+
+    /* build */
+    if (act === "place-row") {
+      if (state.inventory.blocks < spec.w) {
+        job.phase = "buy"; job.cart = {}; job.receipt = null; job.estimateTask = null;
+        job.feedback = "Out of blocks! Back to the trader for more.";
+      } else {
+        state.inventory.blocks -= spec.w;
+        job.build.rowsPlaced++;
+        job.feedback = "";
+        logDecision({ job: spec.jobId, phase: "build", benchmark: "MA.3.NSO.2.2",
+          tier: spec.tier, correctFirst: true, correct: true, hint: false, kind: "place-row" });
+      }
+      rerender(); return;
+    }
+    if (act === "undo-row") {
+      if (job.build.rowsPlaced > 0) {
+        job.build.rowsPlaced--;
+        state.inventory.blocks += spec.w;
+      }
+      rerender(); return;
+    }
+    if (act === "place-brick") {
+      const den = +el.dataset.den;
+      const row = spec.rows[job.build.row];
+      if (state.inventory.bricks < 1) {
+        job.phase = "buy"; job.cart = {}; job.receipt = null; job.estimateTask = null;
+        job.feedback = "Out of bricks! Back to the trader for more.";
+        rerender(); return;
+      }
+      state.inventory.bricks--;
+      job.build.placed.push(den);
+      const sum = job.build.placed.reduce((s, d) => fracAdd(s, [1, d]), [0, 1]);
+      const cmp = fracCmp(sum, row.target);
+      const exactPiece = row.plannedPieces === 1 && fracEq([1, den], row.target);
+      logDecision({ job: spec.jobId, phase: "build", benchmark: row.benchmark,
+        tier: spec.tier, correctFirst: cmp <= 0, correct: cmp <= 0,
+        hint: false, kind: "place-brick" });
+      if (cmp > 0) {
+        state.scrap++;
+        job.feedback = `Too big — 1/${den} overflows the gap. Take it down and try a smaller piece.`;
+        if (ctx && ctx.soundTry) ctx.soundTry();
+      } else if (cmp === 0) {
+        job.feedback = exactPiece
+          ? `Exact fit! 1/${den} fills the gap perfectly.`
+          : `Row complete: ${fracText(sum)} of a row. Exact!`;
+        if (ctx && ctx.soundGood) ctx.soundGood();
+      } else {
+        job.feedback = `Placed 1/${den}. Still a gap — keep filling.`;
+      }
+      rerender(); return;
+    }
+    if (act === "undo-brick") {
+      if (job.build.placed.length) {
+        job.build.placed.pop();
+        state.inventory.bricks++;
+        job.feedback = "";
+      }
+      rerender(); return;
+    }
+    if (act === "next-row") {
+      job.build.rowsDone.push([...job.build.placed]);
+      job.build.placed = [];
+      job.build.row++;
+      job.feedback = "";
+      rerender(); return;
+    }
+    if (act === "place-pickets") {
+      const i = +el.dataset.side;
+      const side = spec.sides[i];
+      const needSide = side.len - (i === spec.gateSide ? spec.gate : 0);
+      const left = needSide - job.build.placedPerSide[i];
+      const chunk = Math.min(4, left);
+      if (state.inventory.pickets < chunk) {
+        job.phase = "buy"; job.cart = {}; job.receipt = null; job.estimateTask = null;
+        job.feedback = "Out of pickets! Back to the trader for more.";
+        rerender(); return;
+      }
+      state.inventory.pickets -= chunk;
+      job.build.placedPerSide[i] += chunk;
+      job.lastSide = i;
+      job.lastChunk = chunk;
+      job.feedback = "";
+      logDecision({ job: spec.jobId, phase: "build", benchmark: "MA.3.GR.2.3",
+        tier: spec.tier, correctFirst: true, correct: true, hint: false, kind: "place-pickets" });
+      rerender(); return;
+    }
+    if (act === "undo-pickets") {
+      if (job.lastSide !== undefined && job.build.placedPerSide[job.lastSide] > 0) {
+        const back = Math.min(job.lastChunk || 4, job.build.placedPerSide[job.lastSide]);
+        job.build.placedPerSide[job.lastSide] -= back;
+        state.inventory.pickets += back;
+      }
+      rerender(); return;
+    }
+    if (act === "to-inspect") {
+      job.phase = "inspect";
+      job.step = 0;
+      job.feedback = "";
+      rerender(); return;
+    }
+  }
+  function onSubmit(e) {
+    const form = e.target.closest("form");
+    if (!form || !form.closest(".bld-card")) return;
+    e.preventDefault();
+    load();
+    const job = currentJob();
+    if (!job) return;
+    if (form.dataset.fixForm) {
+      const input = form.querySelector("#bld-fix");
+      const value = Number(input && input.value);
+      const r = job.receipt;
+      const correct = r.error && value === r.error.correctLineTotal;
+      logDecision({ job: job.spec.jobId, phase: "buy", benchmark: "MA.3.AR.2.2",
+        tier: job.spec.tier, correctFirst: !!correct, correct: !!correct,
+        hint: false, kind: "receipt-fix" });
+      if (correct) {
+        const line = r.lines[r.error.lineIndex];
+        line.lineTotal = r.error.correctLineTotal;
+        line.unitPrice = line.shelfPrice;
+        line.packs = Math.round(r.error.correctLineTotal / line.shelfPrice);
+        r.total = r.trueTotal;
+        job.fixLine = -1;
+        job.checkMode = false;
+        job.receiptChecked = true;
+        job.sharpEye = true;
+        state.overchargesCaught++;
+        job.feedback = `“Oops, my mistake!” says the trader. Fixed — you saved ${r.error.overcharge} coins. Sharp Eye!`;
+        r.error = null;
+        if (ctx && ctx.soundGood) ctx.soundGood();
+      } else {
+        job.feedback = "That is not the right line total. Multiply packs × shelf price.";
+        if (ctx && ctx.soundTry) ctx.soundTry();
+      }
+      rerender(); return;
+    }
+    const task = currentTask(job);
+    const input = form.querySelector("#bld-num");
+    const value = Number(input && input.value);
+    const correct = value === task.answer;
+    recordAnswer(job, task, correct);
+    if (!correct) wrongFeedback(job, task);
+    else { job.feedback = ""; if (ctx && ctx.soundGood) ctx.soundGood(); }
+    rerender();
+  }
+
+  function render(el, context, jobId) {
+    container = el;
+    ctx = context || {};
+    load();
+    currentJobId = jobId && jobDef(jobId) && isUnlocked(jobId) ? jobId : null;
+    if (!container._builderWired) {
+      container._builderWired = true;
+      container.addEventListener("click", onClick);
+      container.addEventListener("submit", onSubmit);
+    }
+    container.innerHTML = currentJobId ? renderJob(currentJobId) : renderHome();
+    save();
+  }
+  function summary() {
+    load();
+    return { coins: state.coins, stars: totalStars(), house: state.house,
+      tier: state.tier, done: housesDone() };
+  }
+  return { render, mapCardHTML, summary, houseSVG,
+    _state: () => load() };
+})();
+
+const Builder = { BUILDER_JOBS, BUILDER_PHASES, FAST_DENOMS: BUILDER_FAST_DENOMS, CATALOGS,
+  START_BUDGET, LOAN_AMOUNT, builderRng, fracAdd, fracEq, fracCmp,
+  fracText, fractionWordForm, bestCost, generateJob, cartTotals,
+  makeReceipt, estimateOptions, starsForJob, worstCaseSpend,
+  carefulSpend, newBuilderState, validateBuilderState, BuilderGame };
+if (typeof module !== "undefined" && module.exports) module.exports = Builder;
+if (typeof window !== "undefined") window.Builder = Builder;

@@ -110,6 +110,42 @@ To add a movie: drop the `.mp4` and a poster `.jpg` into `videos/`,
 then append one entry to the catalog in `movies.js`. The library,
 player, badges and deploy checks all read from that catalog.
 
+## 🏠 Build-a-House (Math game)
+
+The Math map also has **🏠 Build-a-House**: a building game where the math
+*is* the building. Each job runs the same loop — 📋 Plan → 🛒 Buy →
+🔨 Build → 🔍 Inspect → ⭐ Done — and the house on the plot fills in
+permanently as jobs finish. Mistakes are visible and repairable (a
+wrong-size brick visibly doesn't fill the gap; take it down and redo),
+the budget can never soft-lock (sell back leftovers, extra trader trips,
+a client loan), and game decisions are logged with benchmark tags but
+never feed the FAST score estimate.
+
+MVP house (patch #23) — three jobs:
+
+1. **🧱 Foundation** — measure the slab, count unit squares, area as
+   rows × columns, square corners and parallel/perpendicular sides,
+   buy blocks in packs, lay the rows.
+2. **🏠 Brick Wall** — fill each row with fraction bricks (whole, 1/2,
+   1/3, 1/4, 1/6, 1/8): unit fractions, equivalence by saw cut
+   (1/2 = 2/4 = 4/8), comparing 1/3 vs 1/6 in the gap, counting unit
+   pieces past one whole row (5/4), order slips in word form, and a
+   tape measure that is a number line. Never adding unlike denominators.
+3. **🚧 Fence & Gate** — walk the boundary with a tape (perimeter as
+   walking), subtract the gate, unknown gate width, multiples for
+   bundle sizes; the trickier second house has an L-shaped yard with
+   one unlabeled side to derive from opposite sides.
+
+Every Buy phase goes to the trader: choose packs, compare prices,
+estimate by rounding to the nearest 10, then **check the receipt** —
+about 40% of receipts are overcharged (wrong multiplication, a price
+that doesn't match the shelf tag, or extra items). Tap the wrong line
+and enter what it should cost to earn the Sharp Eye star; paying blind
+keeps the overcharge. Stars per job: finished / within budget /
+Sharp Eye. Finishing the house unlocks a second house with trickier
+numbers. Progress autosaves after every decision and deep-links as
+`?view=builder&job=wall`.
+
 ## 🎓 FAST PM3 Practice (Florida end-of-year style)
 
 Florida's end-of-year Grade 3 Mathematics test is the **FAST PM3**
@@ -283,6 +319,7 @@ sample items.
 | `reading.js` | FAST Reading passage bank, blueprint assembly, reading scale |
 | `reading-lessons.js` | 13 interactive reading lessons, one per benchmark |
 | `movies.js` | Math Movies catalog (add a video = one entry) |
+| `builder.js` / `builder.css` | Build-a-House game (jobs, trader, economy) |
 | `url-state.js` | Deep-link URL state (vanilla adapter of use-state-in-url) |
 | `videos/` | Movie `.mp4` files and posters |
 | `docs/FAST-Grade-3-Reading-Research.md` | Reading research and build plan |
@@ -290,6 +327,7 @@ sample items.
 | `tests/reading.test.js` | Node tests for the reading bank and assembly |
 | `tests/movies.test.js` | Math Movies catalog integrity (files exist, chapters sane) |
 | `tests/url-state.test.js` | Deep-link param parsing, defaults, batch updates |
+| `tests/builder.test.js` | Build-a-House generators, trader receipts, economy |
 
 ## Tests
 

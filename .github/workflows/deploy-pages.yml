@@ -29,7 +29,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir -p dist
-          cp index.html styles.css app.js reading.js reading-lessons.js movies.js url-state.js dist/
+          cp index.html styles.css builder.css app.js reading.js reading-lessons.js movies.js builder.js url-state.js dist/
           cp -r videos dist/
           # Fail the deploy if index.html references a local file that
           # is not in dist/ (a missing reading.js once shipped silently
