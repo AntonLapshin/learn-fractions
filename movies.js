@@ -124,6 +124,36 @@ const MATH_MOVIES = [
     practiceLesson: 2, // "Fractions on a Number Line" mission index
   },
   {
+    id: "geometry-shapes-lines-angles",
+    icon: "📐",
+    color: "c-blue",
+    subject: "math",
+    topic: "Geometry",
+    title: "Geometry: Shapes, Lines, and Square Corners",
+    blurb: "Dots stop, arrows go forever: spot segments, lines and rays, square corners, parallel tracks, the quadrilateral family, fold-in-half symmetry, and fence-or-blanket perimeter and area.",
+    src: "videos/geometry-shapes-lines-angles.mp4",
+    poster: "videos/geometry-shapes-lines-angles.jpg",
+    duration: 312,
+    tricks: [
+      "Ends tell the story: dots stop, arrows go forever",
+      "A right angle is a square corner with a little square mark",
+      "Parallel lines never meet; a square belongs to every family",
+      "Fence around (perimeter), blanket inside (area, square units)",
+    ],
+    chapters: [
+      { at: 0, label: "Start" },
+      { at: 9, label: "The ends tell the story" },
+      { at: 43, label: "Angles and square corners" },
+      { at: 80, label: "Crossing or never meeting" },
+      { at: 113, label: "The quadrilateral family" },
+      { at: 165, label: "Fold it in half" },
+      { at: 192, label: "Fence or blanket" },
+      { at: 235, label: "Your turn" },
+      { at: 294, label: "Four tricks" },
+    ],
+    practiceLesson: 18, // "Shapes, Lines & Symmetry" mission index
+  },
+  {
     id: "reading-detective-prove-it",
     icon: "📖",
     color: "c-pink",

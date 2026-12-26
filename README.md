@@ -91,6 +91,13 @@ movie links to the mission where you practice the same trick.
    see 1/2 = 2/4 = 4/8 share one point, and compare by position —
    right means bigger, even past one whole.
 
+
+5. **📐 Geometry: Shapes, Lines, and Square Corners** (5:12) — the ends
+   tell the story (segment, line, ray), square corners and angles,
+   parallel tracks vs perpendicular crossings, the quadrilateral family
+   (a square belongs to all of them), fold-in-half symmetry, and
+   fence-around perimeter vs blanket-inside area.
+
 The Reading home has the same section as **🎬 Reading Movies**:
 
 1. **📖 Reading Detective: Prove It With Evidence** (4:30) — read the
