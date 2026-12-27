@@ -181,3 +181,70 @@
   .bld-stepper { justify-content: center; }
   .bld-receipt-line { flex-direction: column; gap: 2px; }
 }
+
+/* Build-a-House canvas (patch #24) */
+.cnv-brief { background:#eef6ff; border:3px solid #b9d9ff; border-radius:18px; padding:14px 20px; margin:14px 0; }
+.cnv-brief h2 { margin:0 0 10px; font-size:1.3rem; }
+.cnv-brief ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-weight:800; font-size:1.05rem; }
+.cnv-brief-item { display:flex; gap:10px; align-items:flex-start; }
+.cnv-brief-item.done { color:var(--teal-dark); }
+.cnv-brief-item.close { color:#9a6a00; }
+.cnv-brief-icon { flex:0 0 1.4em; text-align:center; }
+.cnv-brief-detail { display:block; font-weight:700; color:var(--ink-soft); font-size:.98rem; margin-top:2px; }
+.cnv-inspector-msg { background:#fff3cf; border-radius:12px; padding:10px 14px; font-weight:800; }
+.cnv-toolbar { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 8px; }
+.cnv-tool { min-height:52px; padding:10px 16px; font-size:1rem; }
+.cnv-dims { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-weight:900; margin-bottom:10px; }
+.cnv-dims input { width:64px; font-family:inherit; font-size:1.25rem; font-weight:900; text-align:center; border:3px solid #e4defc; border-radius:12px; padding:6px; }
+.cnv-nudge { width:48px; height:48px; padding:0; font-size:1.4rem; }
+.cnv-canvas-wrap { background:linear-gradient(160deg,#fdfbf4,#eef6ff); border:3px solid #d7e6f7; border-radius:20px; padding:6px; }
+.cnv-svg { width:100%; height:auto; display:block; touch-action:none; user-select:none; -webkit-user-select:none; }
+.cnv-plot { fill:#f7fbff; stroke:#9db8d6; stroke-width:3; }
+.cnv-grid { stroke:#d7e6f7; stroke-width:1.5; }
+.cnv-room-cell { stroke:rgba(90,60,140,.18); stroke-width:1; }
+.cnv-selected { fill:none; stroke:var(--coral-dark); stroke-width:5; stroke-dasharray:10 7; pointer-events:none; }
+.cnv-wrong { fill:none; stroke:#e63950; stroke-width:5; stroke-dasharray:12 8; pointer-events:none; }
+.cnv-ghost-diff { fill:rgba(230,57,80,.12); stroke:#e63950; stroke-width:3; stroke-dasharray:9 7; }
+.cnv-diff-label { font-weight:900; fill:#e63950; font-size:17px; }
+.cnv-wall { stroke:#2b2350; stroke-width:9; stroke-linecap:round; }
+.cnv-wall-preview { stroke:var(--coral-dark); stroke-width:9; stroke-linecap:round; stroke-dasharray:4 10; opacity:.85; }
+.cnv-seg-label { font-weight:900; fill:var(--ink-soft); font-size:16px; paint-order:stroke; stroke:rgba(255,255,255,.85); stroke-width:4px; }
+.cnv-door-gap { stroke:#fff; stroke-width:11; stroke-linecap:round; }
+.cnv-door-leaf { stroke:#bc6c25; stroke-width:6; stroke-linecap:round; }
+.cnv-door-arc { fill:none; stroke:#bc6c25; stroke-width:3; stroke-dasharray:5 5; }
+.cnv-outline { fill:none; stroke:#2b2350; stroke-width:7; }
+.cnv-dim-line { stroke:#5b7fa6; stroke-width:3; }
+.cnv-dim-label { font-weight:900; fill:#33506e; font-size:19px; }
+.cnv-handle { fill:var(--sun); stroke:var(--sun-dark); stroke-width:4; cursor:nwse-resize; }
+.cnv-anchor { fill:#e63950; stroke:#fff; stroke-width:3; }
+.cnv-anchor-label { font-weight:900; fill:#e63950; font-size:16px; }
+.cnv-north { font-weight:900; fill:#5b7fa6; font-size:18px; }
+.cnv-scale { font-weight:800; fill:var(--ink-soft); font-size:16px; }
+.cnv-room-label { font-weight:900; fill:var(--ink); font-size:19px; pointer-events:none; }
+.cnv-room-dim { font-weight:800; fill:var(--ink-soft); font-size:16px; pointer-events:none; }
+.cnv-tip { font-size:1.08rem; font-weight:700; line-height:1.5; }
+.cnv-predict { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0 4px; font-weight:900; font-size:1.15rem; }
+.cnv-predict input { width:110px; font-family:inherit; font-size:1.7rem; font-weight:900; text-align:center; border:4px solid var(--sun); border-radius:14px; padding:8px; }
+.cnv-hint-text { flex-basis:100%; background:#f1edff; border-radius:12px; padding:10px 14px; font-size:1rem; }
+.cnv-area-readout { font-size:1.15rem; font-weight:800; }
+.cnv-room-panel { background:#fff; border:3px solid #e4defc; border-radius:18px; padding:14px 18px; margin-top:14px; }
+.cnv-room-panel h3 { margin:0 0 10px; }
+.cnv-label-row { display:flex; flex-wrap:wrap; gap:8px; }
+.cnv-label-btn { min-height:52px; }
+.cnv-declare { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; font-weight:900; }
+.cnv-declare .btn { min-height:52px; min-width:72px; font-size:1.15rem; }
+.cnv-room-frac { font-weight:800; font-size:1.08rem; }
+.cnv-actions { margin-top:16px; }
+.cnv-gallery-title { margin-top:26px; }
+.cnv-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:16px; }
+.cnv-gallery-card { border:3px solid #e4defc; border-radius:18px; padding:14px; background:#fff; display:grid; gap:8px; justify-items:center; text-align:center; font-weight:800; }
+.cnv-thumb { max-width:100%; height:auto; }
+.cnv-thumb-empty { color:var(--ink-soft); font-weight:800; padding:18px 0; }
+.bld-job-card .cnv-thumb { margin-top:10px; }
+@media (max-width:560px) {
+  .cnv-tool { padding:10px 12px; font-size:.95rem; }
+  .cnv-brief { padding:12px 14px; }
+  .cnv-predict input { width:96px; }
+}
+
+.cnv-room-label-small { font-size:16px; }

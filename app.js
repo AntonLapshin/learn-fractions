@@ -3304,7 +3304,8 @@ function normalizeRoute(input = {}) {
       route.subject = subject;
     }
   } else if (view === "builder") {
-    route.job = ["foundation", "wall", "fence"].includes(input.job)
+    route.job = ["foundation", "wall", "fence", "training",
+      "contract1", "contract2", "studio"].includes(input.job)
       ? input.job : "";
   } else if (view === "results") {
     route.mode = String(input.mode || "").slice(0, 40);

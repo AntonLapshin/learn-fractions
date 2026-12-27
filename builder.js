@@ -295,6 +295,305 @@ function validateBuilderState(raw) {
   return s;
 }
 
+/* ---------------- canvas core (patch #24) ----------------
+   Integer-grid design kernel. 1 square = 5 ft = 25 sq ft, so a
+   1,000 sq ft house is 40 squares and every decision stays inside
+   Grade 3 FAST limits. Rooms are connected components of unit
+   squares separated by wall edges — exact integer arithmetic only,
+   T-junctions and partial walls handled naturally. */
+const CANVAS_PLOT = { w: 14, h: 10, anchorX: 1, anchorY: 1 };
+const CANVAS_ROOM_LABELS = ["Living", "Kitchen", "Bedroom", "Bath",
+  "Hall", "Studio", "Playroom", "Porch"];
+const CANVAS_ROOM_COLORS = ["#ffd9a0", "#b8ecdf", "#ffc2d9", "#c9d8ff",
+  "#e6d7ff", "#fff3b0", "#c8f2c8", "#ffd6c2"];
+
+function emptyDesign() {
+  return { outline: null, walls: [], doors: [], labelAnchors: [] };
+}
+function cloneDesign(d) { return JSON.parse(JSON.stringify(d || emptyDesign())); }
+function normalizeDesign(raw) {
+  const d = emptyDesign();
+  if (!raw || typeof raw !== "object") return d;
+  if (raw.outline && Number.isFinite(raw.outline.w) && Number.isFinite(raw.outline.h)) {
+    d.outline = {
+      x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY,
+      w: Math.max(1, Math.min(12, Math.round(raw.outline.w))),
+      h: Math.max(1, Math.min(8, Math.round(raw.outline.h))),
+    };
+  }
+  const segOk = (s) => s && [s.x1, s.y1, s.x2, s.y2].every(Number.isFinite) &&
+    (s.x1 === s.x2) !== (s.y1 === s.y2);
+  d.walls = (Array.isArray(raw.walls) ? raw.walls : []).filter(segOk)
+    .map((s) => ({ x1: Math.round(s.x1), y1: Math.round(s.y1),
+      x2: Math.round(s.x2), y2: Math.round(s.y2) })).slice(0, 80);
+  d.doors = (Array.isArray(raw.doors) ? raw.doors : [])
+    .filter((dr) => dr && Number.isFinite(dr.x) && Number.isFinite(dr.y) &&
+      (dr.orient === "v" || dr.orient === "h"))
+    .map((dr) => ({ x: Math.round(dr.x), y: Math.round(dr.y), orient: dr.orient }))
+    .slice(0, 40);
+  d.labelAnchors = (Array.isArray(raw.labelAnchors) ? raw.labelAnchors : [])
+    .filter((a) => a && Number.isFinite(a.x) && Number.isFinite(a.y) &&
+      CANVAS_ROOM_LABELS.includes(a.label))
+    .map((a) => ({ x: Math.round(a.x), y: Math.round(a.y), label: a.label }))
+    .slice(0, 24);
+  return d;
+}
+const designArea = (d) => (d && d.outline ? d.outline.w * d.outline.h : 0);
+const designPerimeter = (d) => (d && d.outline ? 2 * (d.outline.w + d.outline.h) : 0);
+
+/* Unit edges blocked by walls. Vertical edge "v:x,y" separates cell
+   (x-1,y) from (x,y); horizontal "h:x,y" separates (x,y-1) from (x,y). */
+function wallEdgeSet(design) {
+  const set = new Set();
+  for (const s of design.walls || []) {
+    if (s.x1 === s.x2) {
+      const [a, b] = [Math.min(s.y1, s.y2), Math.max(s.y1, s.y2)];
+      for (let y = a; y < b; y++) set.add(`v:${s.x1},${y}`);
+    } else {
+      const [a, b] = [Math.min(s.x1, s.x2), Math.max(s.x1, s.x2)];
+      for (let x = a; x < b; x++) set.add(`h:${x},${s.y1}`);
+    }
+  }
+  return set;
+}
+function roomsForDesign(design) {
+  const d = normalizeDesign(design);
+  if (!d.outline) return [];
+  const { x: ox, y: oy, w, h } = d.outline;
+  const edges = wallEdgeSet(d);
+  const seen = new Set();
+  const rooms = [];
+  for (let y = oy; y < oy + h; y++) {
+    for (let x = ox; x < ox + w; x++) {
+      if (seen.has(`${x},${y}`)) continue;
+      const cells = [];
+      const queue = [[x, y]];
+      seen.add(`${x},${y}`);
+      while (queue.length) {
+        const [cx, cy] = queue.pop();
+        cells.push([cx, cy]);
+        const next = [
+          [cx - 1, cy, `v:${cx},${cy}`], [cx + 1, cy, `v:${cx + 1},${cy}`],
+          [cx, cy - 1, `h:${cx},${cy}`], [cx, cy + 1, `h:${cx},${cy + 1}`],
+        ];
+        for (const [nx, ny, edge] of next) {
+          if (nx < ox || ny < oy || nx >= ox + w || ny >= oy + h) continue;
+          if (edges.has(edge) || seen.has(`${nx},${ny}`)) continue;
+          seen.add(`${nx},${ny}`);
+          queue.push([nx, ny]);
+        }
+      }
+      cells.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
+      const bx = Math.min(...xs), by = Math.min(...ys);
+      const bw = Math.max(...xs) - bx + 1, bh = Math.max(...ys) - by + 1;
+      const cellSet = new Set(cells.map((c) => c.join(",")));
+      const anchor = d.labelAnchors.find((a) => cellSet.has(`${a.x},${a.y}`));
+      const doorCount = d.doors.filter((dr) => {
+        if (dr.orient === "v") {
+          return cellSet.has(`${dr.x - 1},${dr.y}`) || cellSet.has(`${dr.x},${dr.y}`);
+        }
+        return cellSet.has(`${dr.x},${dr.y - 1}`) || cellSet.has(`${dr.x},${dr.y}`);
+      }).length;
+      rooms.push({
+        key: `${cells[0][0]},${cells[0][1]}`, cells, cellSet,
+        x: bx, y: by, w: bw, h: bh, area: cells.length,
+        rectangular: cells.length === bw * bh,
+        label: anchor ? anchor.label : "",
+        labelAnchor: anchor || null, doorCount,
+      });
+    }
+  }
+  rooms.sort((a, b) => a.y - b.y || a.x - b.x);
+  rooms.forEach((r, i) => { r.index = i; r.color = CANVAS_ROOM_COLORS[i % CANVAS_ROOM_COLORS.length]; });
+  return rooms;
+}
+function reducedFrac(n, d) {
+  const g = gcd2(n, d) || 1;
+  return [n / g, d / g];
+}
+const roomFraction = (room, total) => (total ? reducedFrac(room.area, total) : [0, 1]);
+
+const CANVAS_CONTRACTS = [
+  { id: "contract1", icon: "🛖", title: "Tiny Cabin",
+    client: "A cabin with three rooms, please!" },
+  { id: "contract2", icon: "🏡", title: "Family House",
+    client: "We need a 1,000 sq ft family house." },
+];
+function briefForContract(contractId, seed = 0) {
+  const s = Math.abs(Math.round(seed) || 0);
+  if (contractId === "contract1") {
+    const variants = [
+      { total: 24, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bedroom", [1, 4]]] },
+      { total: 20, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bedroom", [1, 4]]] },
+      { total: 30, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]], ["Bedroom", [1, 6]]] },
+      { total: 24, rooms: [["Living", [3, 4]], ["Kitchen", [1, 8]], ["Bedroom", [1, 8]]] },
+      { total: 36, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bedroom", [1, 4]]] },
+    ];
+    const v = variants[s % variants.length];
+    return { contractId, seed: s, totalSquares: v.total, totalSqFt: v.total * 25,
+      unit: "squares", doorsEachRoom: true,
+      rooms: v.rooms.map(([label, frac]) => ({ label, frac,
+        squares: v.total * frac[0] / frac[1] })) };
+  }
+  const variants = [
+    { total: 40, rooms: [["Living", [2, 4]], ["Kitchen", [1, 4]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]]] },
+    { total: 32, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]]] },
+    { total: 48, rooms: [["Living", [2, 4]], ["Kitchen", [1, 4]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]]] },
+    { total: 40, rooms: [["Living", [3, 8]], ["Kitchen", [3, 8]],
+      ["Bedroom", [1, 4]]] },
+    { total: 36, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]],
+      ["Bedroom", [1, 6]]] },
+  ];
+  const v = variants[s % variants.length];
+  return { contractId: "contract2", seed: s, totalSquares: v.total,
+    totalSqFt: v.total * 25, unit: "sqft", doorsEachRoom: false,
+    rooms: v.rooms.map(([label, frac]) => ({ label, frac,
+      squares: v.total * frac[0] / frac[1] })) };
+}
+/* Can a w×h rectangle be guillotine-split into rooms of these areas? */
+function canPartition(w, h, areas) {
+  if (areas.length === 1) return areas[0] === w * h;
+  if (areas.reduce((a, b) => a + b, 0) !== w * h) return false;
+  const subsets = [];
+  for (let mask = 1; mask < (1 << areas.length) - 1; mask++) {
+    const a = areas.filter((_, i) => mask & (1 << i));
+    const b = areas.filter((_, i) => !(mask & (1 << i)));
+    subsets.push([a, b]);
+  }
+  for (const [a, b] of subsets) {
+    const sumA = a.reduce((x, y) => x + y, 0);
+    if (sumA % h === 0) {
+      const w1 = sumA / h;
+      if (w1 > 0 && w1 < w && canPartition(w1, h, a) && canPartition(w - w1, h, b)) return true;
+    }
+    if (sumA % w === 0) {
+      const h1 = sumA / w;
+      if (h1 > 0 && h1 < h && canPartition(w, h1, a) && canPartition(w, h - h1, b)) return true;
+    }
+  }
+  return false;
+}
+function validateBrief(brief) {
+  if (!brief || !brief.rooms || !brief.rooms.length) return false;
+  if (brief.rooms.some((r) => !BUILDER_FAST_DENOMS.includes(r.frac[1]))) return false;
+  if (brief.rooms.some((r) => !Number.isInteger(r.squares) || r.squares < 1)) return false;
+  if (brief.rooms.reduce((s, r) => s + r.squares, 0) !== brief.totalSquares) return false;
+  const areas = brief.rooms.map((r) => r.squares);
+  for (let w = 2; w <= 12; w++) {
+    if (brief.totalSquares % w) continue;
+    const h = brief.totalSquares / w;
+    if (h >= 2 && h <= 8 && canPartition(w, h, areas)) return true;
+  }
+  return false;
+}
+/* Pure constraint checker. Status: done | close | todo.
+   Detail strings carry exact numbers for the inspector; the UI
+   decides when to reveal them (prediction / declaration gating). */
+function checkDesign(design, brief) {
+  const d = normalizeDesign(design);
+  const rooms = roomsForDesign(d);
+  const area = designArea(d);
+  const constraints = [];
+  const areaLabel = brief.unit === "sqft"
+    ? `Area is ${brief.totalSqFt.toLocaleString("en-US")} sq ft (${brief.totalSquares} squares)`
+    : `Area is ${brief.totalSquares} squares`;
+  constraints.push({
+    id: "area", benchmark: "MA.3.GR.2.2", label: areaLabel,
+    status: !d.outline ? "todo" : area === brief.totalSquares ? "done" : "close",
+    detail: !d.outline ? "Drag from the anchor point to draw the house."
+      : area === brief.totalSquares
+        ? `${d.outline.w} × ${d.outline.h} = ${area} squares${brief.unit === "sqft" ? ` = ${brief.totalSqFt.toLocaleString("en-US")} sq ft` : ""}. Exact!`
+        : `${d.outline.w} × ${d.outline.h} = ${area} squares — ${Math.abs(area - brief.totalSquares)} square${Math.abs(area - brief.totalSquares) === 1 ? "" : "s"} ${area > brief.totalSquares ? "too big" : "too small"}.`,
+  });
+  const used = new Set();
+  brief.rooms.forEach((req, ri) => {
+    const exact = rooms.find((r) => !used.has(r.key) && r.label === req.label &&
+      r.rectangular && r.area === req.squares);
+    if (exact) used.add(exact.key);
+    const labeled = rooms.filter((r) => r.label === req.label);
+    const near = exact || labeled.find((r) => !used.has(r.key)) || null;
+    if (near && !exact) used.add(near.key);
+    const fracTxt = `${req.frac[0]}/${req.frac[1]}`;
+    constraints.push({
+      id: `room-${ri}`, benchmark: "MA.3.FR.1.1",
+      label: `${req.label} is ${fracTxt} of the house`,
+      status: exact ? "done" : near ? "close" : "todo",
+      roomKey: near ? near.key : null,
+      detail: exact
+        ? `${req.label}: ${exact.w} × ${exact.h} = ${exact.area} squares. ${exact.area} of ${brief.totalSquares} is ${fracTxt}${fracEq(req.frac, reducedFrac(req.frac[0], req.frac[1])) && req.frac[0] > 1 && gcd2(req.frac[0], req.frac[1]) > 1 ? ` — same as ${fracText(reducedFrac(req.frac[0], req.frac[1]))}` : ""}.`
+        : near
+          ? `${req.label} is ${near.area} squares now (${fracText(roomFraction(near, area || brief.totalSquares))} of your house). The brief wants ${fracTxt} = ${req.squares} squares.${near.rectangular ? "" : " It is not a rectangle yet, either."}`
+          : `No room labeled ${req.label} yet. ${fracTxt} of ${brief.totalSquares} squares is ${req.squares} squares.`,
+    });
+  });
+  constraints.push({
+    id: "rooms-exact", benchmark: "MA.3.FR.1.2",
+    label: `Exactly ${brief.rooms.length} rooms, no leftover space`,
+    status: !d.outline ? "todo"
+      : rooms.length === brief.rooms.length && rooms.every((r) => r.label) ? "done" : "close",
+    detail: !d.outline ? "Draw the outline first."
+      : rooms.length === brief.rooms.length
+        ? (rooms.every((r) => r.label)
+          ? `${rooms.length} rooms and every square belongs to one.`
+          : `${rooms.length} rooms, but one has no label yet. Tap it and name it.`)
+        : `You have ${rooms.length} room${rooms.length === 1 ? "" : "s"}; the brief wants ${brief.rooms.length}. ${rooms.length < brief.rooms.length ? "Draw more walls to split." : "Erase a wall to join two rooms."}`,
+  });
+  if (brief.doorsEachRoom) {
+    const missing = rooms.filter((r) => r.doorCount === 0);
+    constraints.push({
+      id: "doors", benchmark: "MA.3.GR.1.1",
+      label: "Every room has a door",
+      status: !d.outline || !rooms.length ? "todo" : missing.length ? "close" : "done",
+      detail: !rooms.length ? "Split the house into rooms first."
+        : missing.length
+          ? `${missing.length} room${missing.length === 1 ? " has" : "s have"} no door. Use the door tool on a wall.`
+          : "Every room can be entered. ",
+    });
+  }
+  return { constraints, rooms, area,
+    complete: constraints.every((c) => c.status === "done") };
+}
+function fractionImpossibleAdvice(design, brief) {
+  const d = normalizeDesign(design);
+  if (!d.outline) return "";
+  const area = designArea(d);
+  const bad = brief.rooms.find((r) => (area * r.frac[0]) % r.frac[1] !== 0);
+  if (!bad) return "";
+  return `A ${bad.frac[0]}/${bad.frac[1]} room cannot land on grid lines in a ${area}-square house — ${bad.frac[1]} does not split ${area} evenly. Try an outline whose area ${bad.frac[1]} divides, like ${brief.totalSquares} squares.`;
+}
+
+function newCanvasState() {
+  return { v: 2, contracts: {}, studio: { design: emptyDesign(), undo: [], redo: [] },
+    gallery: [], log: [], nextDesignId: 1 };
+}
+function validateCanvasState(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 2) return null;
+  const s = Object.assign(newCanvasState(), raw);
+  s.contracts = raw.contracts && typeof raw.contracts === "object" ? raw.contracts : {};
+  for (const id of Object.keys(s.contracts)) {
+    const c = s.contracts[id] || {};
+    c.design = normalizeDesign(c.design);
+    c.seed = Math.abs(Math.round(c.seed) || 0);
+    c.undo = Array.isArray(c.undo) ? c.undo.slice(-50).map(normalizeDesign) : [];
+    c.redo = Array.isArray(c.redo) ? c.redo.slice(-50).map(normalizeDesign) : [];
+    s.contracts[id] = c;
+  }
+  s.studio = raw.studio && typeof raw.studio === "object" ? raw.studio : s.studio;
+  s.studio.design = normalizeDesign(s.studio.design);
+  s.studio.undo = Array.isArray(s.studio.undo) ? s.studio.undo.slice(-50).map(normalizeDesign) : [];
+  s.studio.redo = Array.isArray(s.studio.redo) ? s.studio.redo.slice(-50).map(normalizeDesign) : [];
+  s.gallery = (Array.isArray(raw.gallery) ? raw.gallery : []).slice(0, 24)
+    .map((g) => ({ id: g.id, name: String(g.name || "My design").slice(0, 40),
+      design: normalizeDesign(g.design) }));
+  s.log = Array.isArray(raw.log) ? raw.log.slice(-500) : [];
+  if (!Number.isFinite(s.nextDesignId)) s.nextDesignId = 1;
+  return s;
+}
+
 /* ---------------- browser UI ---------------- */
 const BuilderGame = (() => {
   const STORE_KEY = "builder.v1";
@@ -418,7 +717,7 @@ const BuilderGame = (() => {
   }
 
   function mapCardHTML() {
-    load();
+    load(); loadCanvas();
     const doneCount = BUILDER_JOBS.filter((j) => {
       const job = state.jobs[j.id];
       return job && job.phase === "done";
@@ -431,10 +730,10 @@ const BuilderGame = (() => {
         <span class="bld-entry-text">
           <span class="num">🏠</span>
           <h2>Build a House with Math</h2>
-          <p>Plan it, buy materials, check the trader's receipt, build it.
-          Foundation, brick wall and fence — the math is the building.
-          ${doneCount ? `House progress: <strong>${doneCount} of 3 jobs done</strong>, ⭐ ${totalStars()} stars, 🪙 ${state.coins} coins.` : "Your plot is waiting!"}</p>
-          <span class="movie-entry-cta">🔨 ${doneCount ? "Keep building" : "Start building"}</span>
+          <p>Design houses on a blueprint canvas for real client briefs —
+          draw the outline, split rooms into fractions, check with the inspector.
+          ${canvasState.gallery.length || doneCount ? `Training: <strong>${doneCount} of 3 jobs done</strong> · ${canvasState.gallery.length} saved design${canvasState.gallery.length === 1 ? "" : "s"}.` : "Your plot is waiting!"}</p>
+          <span class="movie-entry-cta">📐 Open the design studio</span>
         </span>
         <span class="bld-entry-house">${houseSVG(BUILDER_JOBS[doneCount] && BUILDER_JOBS[doneCount].id)}</span>
       </button>
@@ -1077,7 +1376,7 @@ const BuilderGame = (() => {
           Next job: ${next.icon} ${next.title} ➜</button>`
           : `<button type="button" class="btn coral" data-act="new-house" data-testid="new-house">
             🏠 Build another house (trickier numbers)</button>`}
-        <button type="button" class="btn ghost" data-act="home">🏠 House plot</button>
+        <button type="button" class="btn ghost" data-act="home">🔨 Training jobs</button>
       </div>
     </section>`;
   }
@@ -1089,10 +1388,10 @@ const BuilderGame = (() => {
     });
     return `
     <div class="lesson-head">
-      <button type="button" class="back-btn" data-nav="map">🍕 Math</button>
-      <h1>🏠 Build-a-House</h1>
+      <button type="button" class="back-btn" data-cact="canvas-home">📐 Design studio</button>
+      <h1>🔨 Training Jobs</h1>
     </div>
-    <section class="card bld-card">
+    <section class="card bld-card cnv-root">
       ${speech("Builder", "👷", housesDone()
         ? "House finished! Want to build another one?"
         : "Plan it, buy it, check the receipt, build it.")}
@@ -1141,7 +1440,7 @@ const BuilderGame = (() => {
     else body = renderDone(job);
     return `
     <div class="lesson-head">
-      <button type="button" class="back-btn" data-act="home">🏠 House plot</button>
+      <button type="button" class="back-btn" data-act="home">🔨 Training jobs</button>
       <h1>${def.icon} ${def.title}</h1>
     </div>
     ${phasePills(job)}
@@ -1153,8 +1452,11 @@ const BuilderGame = (() => {
   let currentJobId = null;
   function rerender() {
     if (!container) return;
-    container.innerHTML = currentJobId ? renderJob(currentJobId) : renderHome();
-    save();
+    container.innerHTML = screen === "job" && currentJobId ? renderJob(currentJobId)
+      : screen === "training" ? renderHome()
+      : screen === "canvas-home" ? renderCanvasHome()
+      : renderCanvasScreen();
+    save(); saveCanvas();
   }
   function currentJob() { return currentJobId ? ensureJob(currentJobId) : null; }
   function currentTask(job) {
@@ -1181,6 +1483,7 @@ const BuilderGame = (() => {
   }
 
   function onClick(e) {
+    if (e.target.closest("[data-cact]")) { onCanvasClick(e); return; }
     if (!e.target.closest(".bld-card")) return;
     const el = e.target.closest("[data-act]");
     if (!el || el.disabled) return;
@@ -1195,8 +1498,8 @@ const BuilderGame = (() => {
       return;
     }
     if (act === "home") {
-      if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: "" });
-      else { currentJobId = null; rerender(); }
+      if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: "training" });
+      else { currentJobId = null; screen = "training"; rerender(); }
       return;
     }
     if (act === "restart" || act === "new-house") {
@@ -1219,8 +1522,8 @@ const BuilderGame = (() => {
           state.coins = START_BUDGET[tier];
         }
         currentJobId = null;
-        if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: "" });
-        rerender();
+        if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job: "training" });
+        else { screen = "training"; rerender(); }
       };
       if (act === "restart" && ctx && ctx.confirmDialog) {
         ctx.confirmDialog({ title: "Start this house over?",
@@ -1537,7 +1840,9 @@ const BuilderGame = (() => {
     }
   }
   function onSubmit(e) {
-    const form = e.target.closest("form");
+    const form0 = e.target.closest("form");
+    if (form0 && form0.closest(".cnv-root")) { onCanvasSubmit(e); return; }
+    const form = form0;
     if (!form || !form.closest(".bld-card")) return;
     e.preventDefault();
     load();
@@ -1581,32 +1886,866 @@ const BuilderGame = (() => {
     rerender();
   }
 
+  /* ---------- canvas UI (patch #24) ---------- */
+  const CANVAS_STORE_KEY = "builder.v2";
+  let canvasState = null;
+  let screen = "canvas-home"; // canvas-home|contract1|contract2|studio|training|job
+  let canvasTool = "outline";
+  let selectedRoomKey = null;
+  let inspectorOn = false;
+  let inspectorMsg = "";
+  let arrayHintOn = false;
+  let drag = null; // {kind, startDesign, x1,y1,x2,y2, changed}
+  let wallPreview = null;
+
+  function loadCanvas() {
+    if (canvasState) return canvasState;
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(CANVAS_STORE_KEY)); } catch { raw = null; }
+    canvasState = validateCanvasState(raw) || newCanvasState();
+    saveCanvas();
+    return canvasState;
+  }
+  function saveCanvas() {
+    try { localStorage.setItem(CANVAS_STORE_KEY, JSON.stringify(canvasState)); } catch { /* private */ }
+  }
+  function logCanvas(entry) {
+    loadCanvas();
+    canvasState.log.push({ ...entry, at: Date.now() });
+    if (canvasState.log.length > 500) canvasState.log = canvasState.log.slice(-500);
+    saveCanvas();
+  }
+  function ensureContract(id) {
+    loadCanvas();
+    if (!canvasState.contracts[id]) {
+      canvasState.contracts[id] = { seed: 0, design: emptyDesign(), undo: [], redo: [],
+        predicted: null, revealed: false, declared: {}, declaredCorrect: false,
+        completed: false, bestStars: 0, checks: 0, feedback: "" };
+      saveCanvas();
+    }
+    return canvasState.contracts[id];
+  }
+  function canvasEntry() {
+    loadCanvas();
+    if (screen === "studio") return canvasState.studio;
+    if (screen === "contract1" || screen === "contract2") return ensureContract(screen);
+    return null;
+  }
+  function currentBrief() {
+    if (screen !== "contract1" && screen !== "contract2") return null;
+    return briefForContract(screen, ensureContract(screen).seed);
+  }
+  function pushUndo(entry) {
+    entry.undo.push(cloneDesign(entry.design));
+    if (entry.undo.length > 50) entry.undo = entry.undo.slice(-50);
+    entry.redo = [];
+  }
+  function mergeWalls(design) {
+    const edges = [...wallEdgeSet(design)];
+    const walls = [];
+    const used = new Set();
+    const parsed = edges.map((e) => {
+      const [orient, rest] = e.split(":");
+      const [x, y] = rest.split(",").map(Number);
+      return { orient, x, y, key: e };
+    });
+    for (const e of parsed) {
+      if (used.has(e.key)) continue;
+      let end = e.orient === "v" ? e.y + 1 : e.x + 1;
+      for (;;) {
+        const nextKey = e.orient === "v" ? `v:${e.x},${end}` : `h:${end},${e.y}`;
+        if (!edges.includes(nextKey)) break;
+        used.add(nextKey);
+        end++;
+      }
+      used.add(e.key);
+      walls.push(e.orient === "v"
+        ? { x1: e.x, y1: e.y, x2: e.x, y2: end }
+        : { x1: e.x, y1: e.y, x2: end, y2: e.y });
+    }
+    design.walls = walls;
+    // Doors on edges that no longer have a wall (and are not the
+    // outline boundary) are removed with the wall.
+    if (design.outline) {
+      const o = design.outline;
+      const edgeSet = wallEdgeSet(design);
+      design.doors = design.doors.filter((dr) => {
+        const onBoundary = dr.orient === "v"
+          ? (dr.x === o.x || dr.x === o.x + o.w) && dr.y >= o.y && dr.y < o.y + o.h
+          : (dr.y === o.y || dr.y === o.y + o.h) && dr.x >= o.x && dr.x < o.x + o.w;
+        return onBoundary || edgeSet.has(`${dr.orient}:${dr.x},${dr.y}`);
+      });
+      design.labelAnchors = design.labelAnchors.filter((a) =>
+        a.x >= o.x && a.x < o.x + o.w && a.y >= o.y && a.y < o.y + o.h);
+    }
+  }
+  function afterCanvasChange() {
+    const entry = canvasEntry();
+    const brief = currentBrief();
+    if (entry && brief) {
+      const check = checkDesign(entry.design, brief);
+      if (check.complete && !entry.completed) {
+        entry.completed = true;
+        let stars = 1;
+        if (entry.predicted && entry.predicted.correctFirst) stars++;
+        if (entry.declaredCorrect) stars++;
+        const prev = entry.bestStars || 0;
+        if (stars > prev) {
+          entry.bestStars = stars;
+          if (ctx && ctx.awardStars) ctx.awardStars(stars - prev);
+        }
+        entry.feedback = `🎉 The client loves it! Brief complete — ${stars} star${stars === 1 ? "" : "s"}. Redraw it your way, or take a new client brief.`;
+        logCanvas({ contract: screen, benchmark: "contract-complete", stars });
+        if (ctx && ctx.confetti) ctx.confetti(90);
+        if (ctx && ctx.soundGood) ctx.soundGood();
+      } else if (!check.complete) {
+        entry.completed = false;
+      }
+    }
+    saveCanvas();
+  }
+  function mutateCanvas(fn) {
+    const entry = canvasEntry();
+    if (!entry) return;
+    pushUndo(entry);
+    fn(entry.design);
+    mergeWalls(entry.design);
+    afterCanvasChange();
+    rerender();
+  }
+
+  const CNV = { cell: 44, ox: 76, oy: 76, w: 760, h: 560 };
+  const gx2px = (gx) => CNV.ox + gx * CNV.cell;
+  const gy2px = (gy) => CNV.oy + gy * CNV.cell;
+  function designSVG(design, opts = {}) {
+    const d = normalizeDesign(design);
+    const rooms = roomsForDesign(d);
+    const brief = opts.brief || null;
+    const check = brief ? checkDesign(d, brief) : null;
+    const wrongKeys = new Set();
+    if (opts.inspector && check) {
+      check.constraints.forEach((c) => {
+        if (c.roomKey && c.status === "close") wrongKeys.add(c.roomKey);
+      });
+    }
+    const parts = [];
+    parts.push(`<defs><pattern id="cnv-hatch" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="rgba(255,255,255,.25)"/><line x1="0" y1="0" x2="0" y2="10" stroke="rgba(90,60,140,.45)" stroke-width="3"/></pattern></defs>`);
+    // plot + grid
+    parts.push(`<rect x="${gx2px(0)}" y="${gy2px(0)}" width="${CANVAS_PLOT.w * CNV.cell}" height="${CANVAS_PLOT.h * CNV.cell}" class="cnv-plot"/>`);
+    for (let x = 0; x <= CANVAS_PLOT.w; x++) {
+      parts.push(`<line x1="${gx2px(x)}" y1="${gy2px(0)}" x2="${gx2px(x)}" y2="${gy2px(CANVAS_PLOT.h)}" class="cnv-grid"/>`);
+    }
+    for (let y = 0; y <= CANVAS_PLOT.h; y++) {
+      parts.push(`<line x1="${gx2px(0)}" y1="${gy2px(y)}" x2="${gx2px(CANVAS_PLOT.w)}" y2="${gy2px(y)}" class="cnv-grid"/>`);
+    }
+    // rooms
+    for (const room of rooms) {
+      const unlabeled = !room.label && rooms.length > 1;
+      for (const [cx, cy] of room.cells) {
+        parts.push(`<rect x="${gx2px(cx)}" y="${gy2px(cy)}" width="${CNV.cell}" height="${CNV.cell}" fill="${room.color}" class="cnv-room-cell"/>`);
+        if (unlabeled || wrongKeys.has(room.key)) {
+          parts.push(`<rect x="${gx2px(cx)}" y="${gy2px(cy)}" width="${CNV.cell}" height="${CNV.cell}" fill="url(#cnv-hatch)" pointer-events="none"/>`);
+        }
+      }
+      if (selectedRoomKey === room.key && opts.interactive) {
+        parts.push(`<rect x="${gx2px(room.x) + 3}" y="${gy2px(room.y) + 3}" width="${room.w * CNV.cell - 6}" height="${room.h * CNV.cell - 6}" class="cnv-selected"/>`);
+      }
+      if (wrongKeys.has(room.key)) {
+        parts.push(`<rect x="${gx2px(room.x) + 2}" y="${gy2px(room.y) + 2}" width="${room.w * CNV.cell - 4}" height="${room.h * CNV.cell - 4}" class="cnv-wrong"/>`);
+      }
+      const cxp = gx2px(room.x + room.w / 2), cyp = gy2px(room.y + room.h / 2);
+      const entry = opts.entry;
+      const declared = entry && entry.declared && entry.declared[room.key];
+      const showFrac = opts.studio || opts.inspector || declared;
+      const total = designArea(d);
+      const fracTxt = showFrac && total
+        ? ` · ${fracText(roomFraction(room, total))}` : "";
+      if (rooms.length > 1 || room.label) {
+        if (room.h === 1) {
+          parts.push(`<text x="${cxp}" y="${cyp + 6}" text-anchor="middle" class="cnv-room-label cnv-room-label-small">${esc(room.label || "Room?")} ${room.w} × ${room.h}${fracTxt}</text>`);
+        } else if (room.w === 1) {
+          parts.push(`<text x="${cxp}" y="${cyp}" text-anchor="middle" class="cnv-room-label cnv-room-label-small" transform="rotate(-90 ${cxp} ${cyp})">${esc(room.label || "Room?")} ${room.w} × ${room.h}${fracTxt}</text>`);
+        } else {
+          parts.push(`<text x="${cxp}" y="${cyp - 2}" text-anchor="middle" class="cnv-room-label">${esc(room.label || "Room?")}</text>`);
+          parts.push(`<text x="${cxp}" y="${cyp + 20}" text-anchor="middle" class="cnv-room-dim">${room.w} × ${room.h}${fracTxt}</text>`);
+        }
+      }
+    }
+    // area difference ghost (inspector, too small)
+    if (opts.inspector && brief && d.outline && designArea(d) < brief.totalSquares) {
+      const diff = brief.totalSquares - designArea(d);
+      const gw = Math.ceil(diff / d.outline.h);
+      parts.push(`<rect x="${gx2px(d.outline.x + d.outline.w)}" y="${gy2px(d.outline.y)}" width="${gw * CNV.cell}" height="${d.outline.h * CNV.cell}" class="cnv-ghost-diff"/>`);
+      parts.push(`<text x="${gx2px(d.outline.x + d.outline.w + gw / 2)}" y="${gy2px(d.outline.y) - 10}" text-anchor="middle" class="cnv-diff-label">+${diff} squares</text>`);
+    }
+    // walls
+    for (const s of d.walls) {
+      parts.push(`<line x1="${gx2px(s.x1)}" y1="${gy2px(s.y1)}" x2="${gx2px(s.x2)}" y2="${gy2px(s.y2)}" class="cnv-wall"/>`);
+      const len = Math.abs(s.x2 - s.x1) + Math.abs(s.y2 - s.y1);
+      if (len >= 2) {
+        const lx = s.x1 === s.x2 ? gx2px(s.x1) + 13 : gx2px(Math.min(s.x1, s.x2)) + 16;
+        const ly = s.y1 === s.y2 ? gy2px(s.y1) - 9 : gy2px(Math.min(s.y1, s.y2)) + 20;
+        parts.push(`<text x="${lx}" y="${ly}" text-anchor="middle" class="cnv-seg-label">${len}</text>`);
+      }
+    }
+    if (wallPreview) {
+      parts.push(`<line x1="${gx2px(wallPreview.x1)}" y1="${gy2px(wallPreview.y1)}" x2="${gx2px(wallPreview.x2)}" y2="${gy2px(wallPreview.y2)}" class="cnv-wall-preview"/>`);
+    }
+    // doors: gap + leaf + swing arc
+    for (const dr of d.doors) {
+      if (dr.orient === "v") {
+        const x = gx2px(dr.x), y = gy2px(dr.y);
+        parts.push(`<line x1="${x}" y1="${y + 4}" x2="${x}" y2="${y + CNV.cell - 4}" class="cnv-door-gap"/>`);
+        parts.push(`<line x1="${x}" y1="${y + 4}" x2="${x + CNV.cell - 8}" y2="${y + 4}" class="cnv-door-leaf"/>`);
+        parts.push(`<path d="M ${x + CNV.cell - 8} ${y + 4} A ${CNV.cell - 8} ${CNV.cell - 8} 0 0 1 ${x} ${y + CNV.cell - 4}" class="cnv-door-arc"/>`);
+      } else {
+        const x = gx2px(dr.x), y = gy2px(dr.y);
+        parts.push(`<line x1="${x + 4}" y1="${y}" x2="${x + CNV.cell - 4}" y2="${y}" class="cnv-door-gap"/>`);
+        parts.push(`<line x1="${x + 4}" y1="${y}" x2="${x + 4}" y2="${y + CNV.cell - 8}" class="cnv-door-leaf"/>`);
+        parts.push(`<path d="M ${x + 4} ${y + CNV.cell - 8} A ${CNV.cell - 8} ${CNV.cell - 8} 0 0 1 ${x + CNV.cell - 4} ${y}" class="cnv-door-arc"/>`);
+      }
+    }
+    // outline + dimensions outside the shape
+    if (d.outline) {
+      const o = d.outline;
+      parts.push(`<rect x="${gx2px(o.x)}" y="${gy2px(o.y)}" width="${o.w * CNV.cell}" height="${o.h * CNV.cell}" class="cnv-outline"/>`);
+      const topY = gy2px(o.y) - 26;
+      parts.push(`<line x1="${gx2px(o.x)}" y1="${topY}" x2="${gx2px(o.x + o.w)}" y2="${topY}" class="cnv-dim-line"/>`);
+      parts.push(`<line x1="${gx2px(o.x)}" y1="${topY - 6}" x2="${gx2px(o.x)}" y2="${topY + 6}" class="cnv-dim-line"/>`);
+      parts.push(`<line x1="${gx2px(o.x + o.w)}" y1="${topY - 6}" x2="${gx2px(o.x + o.w)}" y2="${topY + 6}" class="cnv-dim-line"/>`);
+      parts.push(`<text x="${gx2px(o.x + o.w / 2)}" y="${topY - 10}" text-anchor="middle" class="cnv-dim-label">${o.w} squares · ${o.w * 5} ft</text>`);
+      const leftX = gx2px(o.x) - 26;
+      parts.push(`<line x1="${leftX}" y1="${gy2px(o.y)}" x2="${leftX}" y2="${gy2px(o.y + o.h)}" class="cnv-dim-line"/>`);
+      parts.push(`<line x1="${leftX - 6}" y1="${gy2px(o.y)}" x2="${leftX + 6}" y2="${gy2px(o.y)}" class="cnv-dim-line"/>`);
+      parts.push(`<line x1="${leftX - 6}" y1="${gy2px(o.y + o.h)}" x2="${leftX + 6}" y2="${gy2px(o.y + o.h)}" class="cnv-dim-line"/>`);
+      parts.push(`<text x="${leftX - 12}" y="${gy2px(o.y + o.h / 2)}" text-anchor="middle" class="cnv-dim-label" transform="rotate(-90 ${leftX - 12} ${gy2px(o.y + o.h / 2)})">${o.h} squares · ${o.h * 5} ft</text>`);
+      if (opts.interactive) {
+        parts.push(`<circle cx="${gx2px(o.x + o.w)}" cy="${gy2px(o.y + o.h)}" r="13" class="cnv-handle"/>`);
+      }
+    }
+    // anchor point
+    parts.push(`<circle cx="${gx2px(CANVAS_PLOT.anchorX)}" cy="${gy2px(CANVAS_PLOT.anchorY)}" r="8" class="cnv-anchor"/>`);
+    parts.push(`<text x="${gx2px(CANVAS_PLOT.anchorX) - 14}" y="${gy2px(CANVAS_PLOT.anchorY) - 14}" text-anchor="end" class="cnv-anchor-label">start</text>`);
+    parts.push(`<text x="${CNV.w - 24}" y="34" text-anchor="middle" class="cnv-north">N ↑</text>`);
+    parts.push(`<text x="${gx2px(0)}" y="${CNV.h - 14}" class="cnv-scale">1 square = 5 ft × 5 ft = 25 sq ft</text>`);
+    const aria = d.outline
+      ? `Blueprint canvas. House outline ${d.outline.w} squares by ${d.outline.h} squares, ${rooms.length} room${rooms.length === 1 ? "" : "s"}.`
+      : "Blueprint canvas. Drag from the start point to draw the house outline.";
+    return `<svg class="cnv-svg" viewBox="0 0 ${CNV.w} ${CNV.h}" role="img" aria-label="${esc(aria)}" data-testid="canvas-svg">${parts.join("")}</svg>`;
+  }
+  function designThumb(design) {
+    const d = normalizeDesign(design);
+    if (!d.outline) return `<span class="cnv-thumb-empty">blank plot</span>`;
+    const rooms = roomsForDesign(d);
+    const cell = 16, ox = 8, oy = 8;
+    const parts = rooms.flatMap((room) => room.cells.map(([cx, cy]) =>
+      `<rect x="${ox + (cx - d.outline.x) * cell}" y="${oy + (cy - d.outline.y) * cell}" width="${cell}" height="${cell}" fill="${room.color}"/>`));
+    parts.push(`<rect x="${ox}" y="${oy}" width="${d.outline.w * cell}" height="${d.outline.h * cell}" fill="none" stroke="#2b2350" stroke-width="3"/>`);
+    for (const s of d.walls) {
+      parts.push(`<line x1="${ox + (s.x1 - d.outline.x) * cell}" y1="${oy + (s.y1 - d.outline.y) * cell}" x2="${ox + (s.x2 - d.outline.x) * cell}" y2="${oy + (s.y2 - d.outline.y) * cell}" stroke="#2b2350" stroke-width="3"/>`);
+    }
+    return `<svg class="cnv-thumb" viewBox="0 0 ${ox * 2 + d.outline.w * cell} ${oy * 2 + d.outline.h * cell}" aria-hidden="true">${parts.join("")}</svg>`;
+  }
+
+  function briefPanelHTML(entry, brief) {
+    const check = checkDesign(entry.design, brief);
+    const items = check.constraints.map((c) => {
+      let status = c.status;
+      let label = c.label;
+      if (c.id === "area" && !entry.revealed) {
+        status = "todo";
+        label += " — predict the area to check";
+      }
+      const icon = status === "done" ? "✓" : status === "close" ? "◐" : "○";
+      const detail = inspectorOn && !(c.id === "area" && !entry.revealed)
+        ? `<span class="cnv-brief-detail">${esc(c.detail)}</span>` : "";
+      return `<li class="cnv-brief-item ${status}"><span class="cnv-brief-icon" aria-hidden="true">${icon}</span><span>${esc(label)}${detail}</span></li>`;
+    }).join("");
+    return `<section class="cnv-brief" aria-label="Client brief">
+      <h2>📋 Brief: ${brief.unit === "sqft"
+        ? `${brief.totalSqFt.toLocaleString("en-US")} sq ft house`
+        : `${brief.totalSquares}-square cabin`}</h2>
+      <ul>${items}</ul>
+      ${inspectorMsg ? `<p class="cnv-inspector-msg" role="status">🦉 ${esc(inspectorMsg)}</p>` : ""}
+    </section>`;
+  }
+  function predictionHTML(entry, brief) {
+    const d = entry.design;
+    if (!d.outline) {
+      return `<p class="cnv-tip">👆 Drag from the <strong>start</strong> point to draw the house. Watch the length and width as you drag.</p>`;
+    }
+    if (entry.revealed) {
+      const area = designArea(d);
+      return `<p class="cnv-area-readout" data-testid="area-readout">Area: <strong>${d.outline.w} × ${d.outline.h} = ${area} squares</strong>${brief && brief.unit === "sqft" ? ` = <strong>${(area * 25).toLocaleString("en-US")} sq ft</strong>` : ""} · Perimeter: ${designPerimeter(d)} squares (${designPerimeter(d) * 5} ft)</p>`;
+    }
+    return `<form class="cnv-predict" data-predict-form data-testid="predict-form">
+      <label>Predict first: <strong>${d.outline.w} × ${d.outline.h} =</strong>
+      <input id="cnv-predict" type="number" inputmode="numeric" min="1" max="999"
+        aria-label="Your predicted area in squares" required> squares</label>
+      <button type="submit" class="btn coral">Check my prediction</button>
+      <button type="button" class="btn ghost" data-cact="array-hint">Array hint</button>
+      ${arrayHintOn ? `<span class="cnv-hint-text">Count one row: ${d.outline.w} squares. There are ${d.outline.h} rows like it. Skip-count by ${d.outline.w}.</span>` : ""}
+    </form>`;
+  }
+  function selectedRoomHTML(entry, brief) {
+    const rooms = roomsForDesign(entry.design);
+    const room = rooms.find((r) => r.key === selectedRoomKey);
+    if (!room) {
+      return `<p class="cnv-tip">Tap a room with the <strong>Select</strong> tool to name it${brief ? " and declare its fraction" : ""}.</p>`;
+    }
+    const total = designArea(entry.design);
+    const declared = entry.declared && entry.declared[room.key];
+    const fracChoices = brief
+      ? [...new Map(brief.rooms.map((r) => [`${r.frac[0]}/${r.frac[1]}`, r.frac])).values()]
+      : [];
+    return `<section class="cnv-room-panel" aria-label="Selected room">
+      <h3>${esc(room.label || "Unnamed room")} — ${room.w} × ${room.h} squares (${room.w * 5} × ${room.h * 5} ft)${room.rectangular ? "" : " · not a rectangle yet"}</h3>
+      <div class="cnv-label-row" role="group" aria-label="Room name">
+        ${CANVAS_ROOM_LABELS.map((label) =>
+          `<button type="button" class="btn ${room.label === label ? "coral" : "ghost"} cnv-label-btn" data-cact="label-room" data-label="${label}">${label}</button>`).join("")}
+      </div>
+      ${brief ? (declared || inspectorOn
+        ? `<p class="cnv-room-frac">This room is <strong>${fracText(roomFraction(room, total))}</strong> of the house (${room.area} of ${total} squares).</p>`
+        : `<div class="cnv-declare"><span>Declare its fraction:</span>
+            ${fracChoices.map((f) =>
+              `<button type="button" class="btn ghost" data-cact="declare" data-frac="${f[0]}/${f[1]}">${f[0]}/${f[1]}</button>`).join("")}
+          </div>`)
+        : `<p class="cnv-room-frac">Area ${room.area} squares = ${room.area * 25} sq ft · ${fracText(roomFraction(room, total))} of the house.</p>`}
+    </section>`;
+  }
+  function toolbarHTML(entry) {
+    const tools = [
+      ["outline", "⬜ Outline"], ["wall", "🧱 Wall"], ["door", "🚪 Door"],
+      ["select", "👆 Select"], ["erase", "🧽 Erase"],
+    ];
+    return `<div class="cnv-toolbar" role="toolbar" aria-label="Design tools">
+      ${tools.map(([id, label]) =>
+        `<button type="button" class="btn ${canvasTool === id ? "coral" : "ghost"} cnv-tool" data-cact="tool" data-tool="${id}" aria-pressed="${canvasTool === id}">${label}</button>`).join("")}
+      <button type="button" class="btn ghost cnv-tool" data-cact="undo" ${entry.undo.length ? "" : "disabled"}>↩ Undo</button>
+      <button type="button" class="btn ghost cnv-tool" data-cact="redo" ${entry.redo.length ? "" : "disabled"}>↪ Redo</button>
+      <button type="button" class="btn ghost cnv-tool" data-cact="clear-rooms">Clear rooms</button>
+      <button type="button" class="btn ghost cnv-tool" data-cact="clear-all">Clear all</button>
+    </div>
+    <form class="cnv-dims" data-dims-form>
+      <label>Width <input id="cnv-w" type="number" min="1" max="12" value="${entry.design.outline ? entry.design.outline.w : ""}" aria-label="Width in squares"></label>
+      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="w" data-delta="-1" aria-label="Narrower">−</button>
+      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="w" data-delta="1" aria-label="Wider">+</button>
+      <label>Height <input id="cnv-h" type="number" min="1" max="8" value="${entry.design.outline ? entry.design.outline.h : ""}" aria-label="Height in squares"></label>
+      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="h" data-delta="-1" aria-label="Shorter">−</button>
+      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="h" data-delta="1" aria-label="Taller">+</button>
+      <button type="submit" class="btn ghost">Set size</button>
+    </form>`;
+  }
+  function renderCanvasScreen() {
+    const entry = canvasEntry();
+    const brief = currentBrief();
+    const isStudio = screen === "studio";
+    const def = CANVAS_CONTRACTS.find((c) => c.id === screen);
+    const title = isStudio ? "🎨 Design Studio" : `${def.icon} ${def.title}`;
+    return `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-cact="canvas-home">🏠 Design studio</button>
+      <h1>${title}</h1>
+    </div>
+    <section class="card bld-card cnv-root">
+      ${brief ? speech("Client", "🧑", CANVAS_CONTRACTS.find((c) => c.id === screen).client) : speech("Builder", "👷", "Design anything. The canvas measures it.")}
+      ${entry.feedback ? `<p class="bld-feedback" role="status">${esc(entry.feedback)}</p>` : ""}
+      ${brief ? briefPanelHTML(entry, brief) : ""}
+      ${toolbarHTML(entry)}
+      <div class="cnv-canvas-wrap">${designSVG(entry.design,
+        { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true })}</div>
+      ${isStudio
+        ? `<p class="cnv-area-readout">${entry.design.outline
+            ? `Area: <strong>${entry.design.outline.w} × ${entry.design.outline.h} = ${designArea(entry.design)} squares</strong> = ${(designArea(entry.design) * 25).toLocaleString("en-US")} sq ft · Perimeter: ${designPerimeter(entry.design)} squares (${designPerimeter(entry.design) * 5} ft) · ${roomsForDesign(entry.design).length} room(s)`
+            : "Drag from the start point to draw."}</p>`
+        : predictionHTML(entry, brief)}
+      ${selectedRoomHTML(entry, brief)}
+      <div class="btn-row cnv-actions">
+        ${brief ? `<button type="button" class="btn coral" data-cact="inspector" data-testid="inspector-btn">🦉 Ask the inspector</button>` : ""}
+        ${isStudio ? `<button type="button" class="btn coral" data-cact="save-design" data-testid="save-design">💾 Save to gallery</button>` : ""}
+        ${brief && entry.completed ? `<button type="button" class="btn coral" data-cact="replay" data-testid="replay-contract">🔁 New client brief</button>` : ""}
+        ${brief && !entry.completed ? `<button type="button" class="btn ghost" data-cact="replay">🔁 Different numbers</button>` : ""}
+      </div>
+      ${isStudio ? galleryHTML() : ""}
+    </section>`;
+  }
+  function galleryHTML() {
+    loadCanvas();
+    if (!canvasState.gallery.length) {
+      return `<p class="cnv-tip">Your saved designs will live here.</p>`;
+    }
+    return `<h2 class="cnv-gallery-title">🖼️ My designs</h2>
+    <div class="cnv-gallery">
+      ${canvasState.gallery.map((g) => `
+        <div class="cnv-gallery-card">
+          ${designThumb(g.design)}
+          <strong>${esc(g.name)}</strong>
+          <span>${designArea(g.design)} squares · ${(designArea(g.design) * 25).toLocaleString("en-US")} sq ft</span>
+          <div class="btn-row">
+            <button type="button" class="btn ghost" data-cact="open-design" data-id="${g.id}">Open</button>
+            <button type="button" class="btn ghost" data-cact="delete-design" data-id="${g.id}">Delete</button>
+          </div>
+        </div>`).join("")}
+    </div>`;
+  }
+  function renderCanvasHome() {
+    load(); loadCanvas();
+    const cards = CANVAS_CONTRACTS.map((def) => {
+      const entry = ensureContract(def.id);
+      const brief = briefForContract(def.id, entry.seed);
+      const check = checkDesign(entry.design, brief);
+      const doneCount = check.constraints.filter((c) => c.status === "done").length;
+      return `<button type="button" class="level-card bld-job-card ${entry.completed ? "done" : ""}"
+          data-cact="open-contract" data-contract="${def.id}" data-testid="contract-${def.id}">
+        <span class="icon">${def.icon}</span>
+        <h2>${def.title}</h2>
+        <p>${esc(def.client)}</p>
+        <p><strong>${entry.completed
+          ? `Brief complete ${"⭐".repeat(entry.bestStars || 1)} — redraw or take a new brief`
+          : entry.design.outline
+            ? `Keep designing: ${doneCount} of ${check.constraints.length} brief items done`
+            : "Open the blueprint ➜"}</strong></p>
+        ${designThumb(entry.design)}
+      </button>`;
+    }).join("");
+    return `
+    <div class="lesson-head">
+      <button type="button" class="back-btn" data-nav="map">🍕 Math</button>
+      <h1>🏠 Build-a-House</h1>
+    </div>
+    <section class="card bld-card cnv-root">
+      ${speech("Builder", "👷", "Clients bring briefs. You design the house.")}
+      <div class="bld-jobs">
+        ${cards}
+        <button type="button" class="level-card bld-job-card" data-cact="open-studio" data-testid="open-studio">
+          <span class="icon">🎨</span>
+          <h2>Design Studio</h2>
+          <p>Free design on the blueprint canvas. Save houses to your gallery.</p>
+          <p><strong>${canvasState.gallery.length
+            ? `${canvasState.gallery.length} saved design${canvasState.gallery.length === 1 ? "" : "s"}`
+            : "Blank plot, all tools ➜"}</strong></p>
+          ${designThumb(canvasState.studio.design)}
+        </button>
+        <button type="button" class="level-card bld-job-card" data-cact="open-training" data-testid="open-training">
+          <span class="icon">🔨</span>
+          <h2>Training Jobs</h2>
+          <p>Foundation, brick wall and fence with the trader — guided practice.</p>
+          <p><strong>⭐ ${totalStars()} / 9 · 🪙 ${state.coins} coins</strong></p>
+        </button>
+      </div>
+    </section>`;
+  }
+
+  function canvasNavigate(job) {
+    if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job });
+    else {
+      screen = job === "" ? "canvas-home" : job === "training" ? "training"
+        : BUILDER_JOBS.some((j) => j.id === job) ? "job" : job;
+      if (screen === "job") currentJobId = job;
+      rerender();
+    }
+  }
+  function onCanvasClick(e) {
+    const el = e.target.closest("[data-cact]");
+    if (!el || el.disabled) return;
+    const act = el.dataset.cact;
+    load(); loadCanvas();
+    if (act === "open-contract") { canvasNavigate(el.dataset.contract); return; }
+    if (act === "open-studio") { canvasNavigate("studio"); return; }
+    if (act === "open-training") { canvasNavigate("training"); return; }
+    if (act === "canvas-home") { canvasNavigate(""); return; }
+    const entry = canvasEntry();
+    if (!entry) return;
+    const brief = currentBrief();
+    if (act === "tool") { canvasTool = el.dataset.tool; rerender(); return; }
+    if (act === "array-hint") { arrayHintOn = !arrayHintOn; rerender(); return; }
+    if (act === "undo" || act === "redo") {
+      const from = act === "undo" ? entry.undo : entry.redo;
+      const to = act === "undo" ? entry.redo : entry.undo;
+      if (from.length) {
+        to.push(cloneDesign(entry.design));
+        entry.design = normalizeDesign(from.pop());
+        entry.feedback = "";
+        afterCanvasChange();
+      }
+      rerender(); return;
+    }
+    if (act === "clear-rooms") {
+      mutateCanvas((d) => { d.walls = []; d.doors = []; d.labelAnchors = []; });
+      selectedRoomKey = null;
+      return;
+    }
+    if (act === "clear-all") {
+      const doIt = () => {
+        mutateCanvas((d) => { d.outline = null; d.walls = []; d.doors = []; d.labelAnchors = []; });
+        selectedRoomKey = null;
+        inspectorOn = false; inspectorMsg = "";
+      };
+      if (ctx && ctx.confirmDialog) {
+        ctx.confirmDialog({ title: "Clear the whole design?",
+          message: "The outline, rooms and doors will be erased. Undo can bring it back.",
+          confirmLabel: "Clear all", cancelLabel: "Keep designing" })
+          .then((ok) => { if (ok) doIt(); });
+      } else doIt();
+      return;
+    }
+    if (act === "nudge") {
+      const dim = el.dataset.dim, delta = +el.dataset.delta;
+      mutateCanvas((d) => {
+        if (!d.outline) d.outline = { x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY, w: 4, h: 3 };
+        d.outline[dim] = Math.max(1, Math.min(dim === "w" ? 12 : 8, d.outline[dim] + delta));
+        d.walls = d.walls.filter((s) =>
+          s.x1 >= d.outline.x && s.x2 <= d.outline.x + d.outline.w &&
+          s.y1 >= d.outline.y && s.y2 <= d.outline.y + d.outline.h);
+      });
+      return;
+    }
+    if (act === "label-room") {
+      const rooms = roomsForDesign(entry.design);
+      const room = rooms.find((r) => r.key === selectedRoomKey);
+      if (!room) return;
+      mutateCanvas((d) => {
+        d.labelAnchors = d.labelAnchors.filter((a) =>
+          !room.cellSet.has(`${a.x},${a.y}`));
+        d.labelAnchors.push({ x: room.cells[0][0], y: room.cells[0][1],
+          label: el.dataset.label });
+      });
+      return;
+    }
+    if (act === "declare") {
+      const rooms = roomsForDesign(entry.design);
+      const room = rooms.find((r) => r.key === selectedRoomKey);
+      if (!room || !brief) return;
+      const [n, dn] = el.dataset.frac.split("/").map(Number);
+      const actual = roomFraction(room, designArea(entry.design));
+      const correct = fracEq([n, dn], actual);
+      entry.declared = entry.declared || {};
+      if (correct) {
+        entry.declared[room.key] = true;
+        entry.declaredCorrect = true;
+        entry.feedback = `✓ Yes — ${room.label || "that room"} is ${fracText(actual)} of the house (${room.area} of ${designArea(entry.design)} squares).`;
+        if (ctx && ctx.soundGood) ctx.soundGood();
+      } else {
+        entry.feedback = `Not ${n}/${dn}. Count its squares, then compare with the whole house.`;
+        if (ctx && ctx.soundTry) ctx.soundTry();
+      }
+      logCanvas({ contract: screen, benchmark: "MA.3.FR.1.1",
+        kind: "declare-fraction", correct });
+      afterCanvasChange();
+      rerender(); return;
+    }
+    if (act === "inspector") {
+      inspectorOn = true;
+      entry.checks = (entry.checks || 0) + 1;
+      const check = checkDesign(entry.design, brief);
+      const advice = fractionImpossibleAdvice(entry.design, brief);
+      const firstBad = check.constraints.find((c) => c.status !== "done" &&
+        !(c.id === "area" && !entry.revealed));
+      inspectorMsg = check.complete
+        ? "Every brief item checks out. Beautiful design!"
+        : advice || (firstBad ? firstBad.detail : "Predict the area first, then I can check it.");
+      logCanvas({ contract: screen, benchmark: "inspector-check",
+        kind: "inspector", complete: check.complete });
+      if (ctx && ctx.soundGood && check.complete) ctx.soundGood();
+      saveCanvas();
+      rerender(); return;
+    }
+    if (act === "replay") {
+      const doIt = () => {
+        entry.seed = (entry.seed || 0) + 1;
+        entry.design = emptyDesign();
+        entry.undo = []; entry.redo = [];
+        entry.predicted = null; entry.revealed = false;
+        entry.declared = {}; entry.declaredCorrect = false;
+        entry.completed = false; entry.feedback = "";
+        selectedRoomKey = null; inspectorOn = false; inspectorMsg = "";
+        canvasTool = "outline";
+        saveCanvas();
+        rerender();
+      };
+      if (!entry.completed && entry.design.outline && ctx && ctx.confirmDialog) {
+        ctx.confirmDialog({ title: "Take a different brief?",
+          message: "This design will be cleared and the numbers will change.",
+          confirmLabel: "New numbers", cancelLabel: "Keep designing" })
+          .then((ok) => { if (ok) doIt(); });
+      } else doIt();
+      return;
+    }
+    if (act === "save-design") {
+      const id = canvasState.nextDesignId++;
+      canvasState.gallery.unshift({ id,
+        name: `Design ${id}`, design: cloneDesign(entry.design) });
+      canvasState.gallery = canvasState.gallery.slice(0, 24);
+      entry.feedback = "💾 Saved to your gallery.";
+      saveCanvas();
+      rerender(); return;
+    }
+    if (act === "open-design") {
+      const g = canvasState.gallery.find((x) => x.id === +el.dataset.id);
+      if (g) {
+        pushUndo(entry);
+        entry.design = cloneDesign(g.design);
+        entry.feedback = `Opened “${g.name}”.`;
+        selectedRoomKey = null;
+        afterCanvasChange();
+      }
+      rerender(); return;
+    }
+    if (act === "delete-design") {
+      canvasState.gallery = canvasState.gallery.filter((x) => x.id !== +el.dataset.id);
+      saveCanvas();
+      rerender(); return;
+    }
+  }
+  function onCanvasSubmit(e) {
+    const form = e.target.closest("form");
+    if (!form || !form.closest(".cnv-root")) return;
+    e.preventDefault();
+    const entry = canvasEntry();
+    if (!entry) return;
+    if (form.dataset.predictForm !== undefined && form.hasAttribute("data-predict-form")) {
+      const input = form.querySelector("#cnv-predict");
+      const value = Number(input && input.value);
+      const area = designArea(entry.design);
+      const correct = value === area;
+      entry.predicted = { value, correctFirst: correct };
+      entry.revealed = true;
+      const brief = currentBrief();
+      entry.feedback = correct
+        ? `🎯 Exactly! ${entry.design.outline.w} × ${entry.design.outline.h} = ${area} squares${brief && brief.unit === "sqft" ? ` = ${(area * 25).toLocaleString("en-US")} sq ft` : ""}.`
+        : `You predicted ${value}. Count the rows: ${entry.design.outline.h} rows of ${entry.design.outline.w} = ${area} squares${brief && brief.unit === "sqft" ? ` = ${(area * 25).toLocaleString("en-US")} sq ft` : ""} — ${Math.abs(value - area)} ${value > area ? "too many" : "too few"}. Now the area readout is yours.`;
+      logCanvas({ contract: screen, benchmark: "MA.3.GR.2.2",
+        kind: "predict-area", correctFirst: correct, correct });
+      if (ctx && correct && ctx.soundGood) ctx.soundGood();
+      afterCanvasChange();
+      rerender(); return;
+    }
+    if (form.hasAttribute("data-dims-form")) {
+      const w = Math.max(1, Math.min(12, Math.round(Number(form.querySelector("#cnv-w").value) || 1)));
+      const h = Math.max(1, Math.min(8, Math.round(Number(form.querySelector("#cnv-h").value) || 1)));
+      mutateCanvas((d) => {
+        d.outline = { x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY, w, h };
+        d.walls = d.walls.filter((s) =>
+          s.x1 >= d.outline.x && s.x2 <= d.outline.x + w &&
+          s.y1 >= d.outline.y && s.y2 <= d.outline.y + h);
+      });
+    }
+  }
+  function pointerGrid(e) {
+    const svg = e.target.closest && e.target.closest(".cnv-svg");
+    const el = svg || container.querySelector(".cnv-svg");
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width * CNV.w;
+    const py = (e.clientY - rect.top) / rect.height * CNV.h;
+    return { gx: (px - CNV.ox) / CNV.cell, gy: (py - CNV.oy) / CNV.cell };
+  }
+  function onPointerDown(e) {
+    if (!e.target.closest || !e.target.closest(".cnv-svg")) return;
+    const entry = canvasEntry();
+    if (!entry) return;
+    const p = pointerGrid(e);
+    if (!p) return;
+    e.preventDefault();
+    try { container.setPointerCapture(e.pointerId); } catch { /* noop */ }
+    const d = entry.design;
+    if (canvasTool === "outline") {
+      drag = { kind: "outline", startDesign: cloneDesign(d), changed: false };
+      applyOutlineDrag(p);
+    } else if (canvasTool === "wall") {
+      if (!d.outline) { entry.feedback = "Draw the outline first, then split it into rooms."; rerender(); return; }
+      const sx = Math.max(d.outline.x, Math.min(d.outline.x + d.outline.w, Math.round(p.gx)));
+      const sy = Math.max(d.outline.y, Math.min(d.outline.y + d.outline.h, Math.round(p.gy)));
+      drag = { kind: "wall", startDesign: cloneDesign(d), x1: sx, y1: sy, changed: false };
+      wallPreview = { x1: sx, y1: sy, x2: sx, y2: sy };
+    } else if (canvasTool === "door") {
+      placeDoor(p);
+    } else if (canvasTool === "erase") {
+      eraseAt(p);
+    } else { // select
+      const cx = Math.floor(p.gx), cy = Math.floor(p.gy);
+      const rooms = roomsForDesign(d);
+      const room = rooms.find((r) => r.cellSet.has(`${cx},${cy}`));
+      selectedRoomKey = room ? room.key : null;
+      rerender();
+    }
+  }
+  function applyOutlineDrag(p) {
+    const entry = canvasEntry();
+    const w = Math.max(1, Math.min(12, Math.round(p.gx - CANVAS_PLOT.anchorX)));
+    const h = Math.max(1, Math.min(8, Math.round(p.gy - CANVAS_PLOT.anchorY)));
+    const d = entry.design;
+    if (!d.outline || d.outline.w !== w || d.outline.h !== h) {
+      d.outline = { x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY, w, h };
+      d.walls = d.walls.filter((s) =>
+        s.x1 >= d.outline.x && s.x2 <= d.outline.x + w &&
+        s.y1 >= d.outline.y && s.y2 <= d.outline.y + h);
+      mergeWalls(d);
+      if (drag) drag.changed = true;
+      rerender();
+    }
+  }
+  function onPointerMove(e) {
+    if (!drag) return;
+    const p = pointerGrid(e);
+    if (!p) return;
+    const entry = canvasEntry();
+    if (!entry) return;
+    if (drag.kind === "outline") {
+      applyOutlineDrag(p);
+    } else if (drag.kind === "wall") {
+      const d = entry.design;
+      let ex = Math.max(d.outline.x, Math.min(d.outline.x + d.outline.w, Math.round(p.gx)));
+      let ey = Math.max(d.outline.y, Math.min(d.outline.y + d.outline.h, Math.round(p.gy)));
+      if (Math.abs(ex - drag.x1) >= Math.abs(ey - drag.y1)) ey = drag.y1;
+      else ex = drag.x1;
+      const next = { x1: drag.x1, y1: drag.y1, x2: ex, y2: ey };
+      if (JSON.stringify(next) !== JSON.stringify(wallPreview)) {
+        wallPreview = next;
+        drag.changed = ex !== drag.x1 || ey !== drag.y1;
+        rerender();
+      }
+    }
+  }
+  function onPointerUp(e) {
+    if (!drag) return;
+    const entry = canvasEntry();
+    const finished = drag;
+    drag = null;
+    if (!entry) { wallPreview = null; return; }
+    if (finished.kind === "wall" && wallPreview &&
+        (wallPreview.x1 !== wallPreview.x2 || wallPreview.y1 !== wallPreview.y2)) {
+      entry.undo.push(finished.startDesign);
+      if (entry.undo.length > 50) entry.undo = entry.undo.slice(-50);
+      entry.redo = [];
+      entry.design.walls.push({ ...wallPreview });
+      mergeWalls(entry.design);
+      entry.feedback = "";
+      logCanvas({ contract: screen, benchmark: "MA.3.GR.1.1", kind: "draw-wall" });
+    } else if (finished.kind === "outline" && finished.changed) {
+      entry.undo.push(finished.startDesign);
+      if (entry.undo.length > 50) entry.undo = entry.undo.slice(-50);
+      entry.redo = [];
+      entry.feedback = "";
+      logCanvas({ contract: screen, benchmark: "MA.3.GR.2.2", kind: "draw-outline",
+        w: entry.design.outline.w, h: entry.design.outline.h });
+    }
+    wallPreview = null;
+    afterCanvasChange();
+    rerender();
+  }
+  function placeDoor(p) {
+    const entry = canvasEntry();
+    const d = entry.design;
+    if (!d.outline) { entry.feedback = "Draw the outline first."; rerender(); return; }
+    const o = d.outline;
+    // Nearest vertical edge vs horizontal edge.
+    const vx = Math.round(p.gx), vy = Math.floor(p.gy);
+    const hx = Math.floor(p.gx), hy = Math.round(p.gy);
+    const dv = Math.abs(p.gx - vx), dh = Math.abs(p.gy - hy);
+    let door = null;
+    if (dv <= dh && vx >= o.x && vx <= o.x + o.w && vy >= o.y && vy < o.y + o.h) {
+      door = { x: vx, y: vy, orient: "v" };
+    } else if (hx >= o.x && hx < o.x + o.w && hy >= o.y && hy <= o.y + o.h) {
+      door = { x: hx, y: hy, orient: "h" };
+    }
+    if (!door) { entry.feedback = "Tap on a wall to place a door."; rerender(); return; }
+    const onBoundary = door.orient === "v"
+      ? door.x === o.x || door.x === o.x + o.w
+      : door.y === o.y || door.y === o.y + o.h;
+    const onWall = wallEdgeSet(d).has(`${door.orient}:${door.x},${door.y}`);
+    if (!onBoundary && !onWall) {
+      entry.feedback = "A door needs a wall. Draw a wall there first.";
+      if (ctx && ctx.soundTry) ctx.soundTry();
+      rerender(); return;
+    }
+    mutateCanvas((dd) => {
+      const i = dd.doors.findIndex((dr) =>
+        dr.x === door.x && dr.y === door.y && dr.orient === door.orient);
+      if (i >= 0) dd.doors.splice(i, 1);
+      else dd.doors.push(door);
+    });
+  }
+  function eraseAt(p) {
+    const entry = canvasEntry();
+    const d = entry.design;
+    // Door first if very near one.
+    const doorIdx = d.doors.findIndex((dr) => {
+      const cx = dr.orient === "v" ? dr.x : dr.x + 0.5;
+      const cy = dr.orient === "v" ? dr.y + 0.5 : dr.y;
+      return Math.hypot(p.gx - cx, p.gy - cy) < 0.45;
+    });
+    if (doorIdx >= 0) {
+      mutateCanvas((dd) => { dd.doors.splice(doorIdx, 1); });
+      return;
+    }
+    let best = -1, bestDist = 0.45;
+    d.walls.forEach((s, i) => {
+      const dist = s.x1 === s.x2
+        ? (p.gy >= Math.min(s.y1, s.y2) - 0.3 && p.gy <= Math.max(s.y1, s.y2) + 0.3
+          ? Math.abs(p.gx - s.x1) : 99)
+        : (p.gx >= Math.min(s.x1, s.x2) - 0.3 && p.gx <= Math.max(s.x1, s.x2) + 0.3
+          ? Math.abs(p.gy - s.y1) : 99);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    });
+    if (best >= 0) {
+      mutateCanvas((dd) => { dd.walls.splice(best, 1); });
+      selectedRoomKey = null;
+    } else {
+      entry.feedback = "Tap a wall or door to erase it.";
+      rerender();
+    }
+  }
+
   function render(el, context, jobId) {
     container = el;
     ctx = context || {};
-    load();
-    currentJobId = jobId && jobDef(jobId) && isUnlocked(jobId) ? jobId : null;
+    load(); loadCanvas();
+    inspectorOn = false; inspectorMsg = ""; wallPreview = null; drag = null;
+    if (jobId && jobDef(jobId) && isUnlocked(jobId)) {
+      screen = "job"; currentJobId = jobId;
+    } else if (jobId === "training") {
+      screen = "training"; currentJobId = null;
+    } else if (jobId === "contract1" || jobId === "contract2" || jobId === "studio") {
+      screen = jobId; currentJobId = null;
+      const entry = canvasEntry();
+      canvasTool = entry && entry.design.outline ? "wall" : "outline";
+      selectedRoomKey = null;
+    } else {
+      screen = "canvas-home"; currentJobId = null;
+    }
     if (!container._builderWired) {
       container._builderWired = true;
       container.addEventListener("click", onClick);
       container.addEventListener("submit", onSubmit);
+      container.addEventListener("pointerdown", onPointerDown);
+      container.addEventListener("pointermove", onPointerMove);
+      container.addEventListener("pointerup", onPointerUp);
+      container.addEventListener("pointercancel", onPointerUp);
     }
-    container.innerHTML = currentJobId ? renderJob(currentJobId) : renderHome();
-    save();
+    rerender();
   }
   function summary() {
     load();
+    loadCanvas();
     return { coins: state.coins, stars: totalStars(), house: state.house,
-      tier: state.tier, done: housesDone() };
+      tier: state.tier, done: housesDone(),
+      contractsDone: CANVAS_CONTRACTS.filter((c) =>
+        canvasState.contracts[c.id] && canvasState.contracts[c.id].completed).length,
+      designs: canvasState.gallery.length };
   }
   return { render, mapCardHTML, summary, houseSVG,
-    _state: () => load() };
+    _state: () => load(), _canvasState: () => loadCanvas() };
 })();
 
 const Builder = { BUILDER_JOBS, BUILDER_PHASES, FAST_DENOMS: BUILDER_FAST_DENOMS, CATALOGS,
   START_BUDGET, LOAN_AMOUNT, builderRng, fracAdd, fracEq, fracCmp,
   fracText, fractionWordForm, bestCost, generateJob, cartTotals,
   makeReceipt, estimateOptions, starsForJob, worstCaseSpend,
-  carefulSpend, newBuilderState, validateBuilderState, BuilderGame };
+  carefulSpend, newBuilderState, validateBuilderState, BuilderGame,
+  CANVAS_PLOT, CANVAS_CONTRACTS, CANVAS_ROOM_LABELS, emptyDesign, cloneDesign,
+  normalizeDesign, designArea, designPerimeter, wallEdgeSet, roomsForDesign,
+  roomFraction, briefForContract, canPartition, validateBrief, checkDesign,
+  fractionImpossibleAdvice, newCanvasState, validateCanvasState };
 if (typeof module !== "undefined" && module.exports) module.exports = Builder;
 if (typeof window !== "undefined") window.Builder = Builder;

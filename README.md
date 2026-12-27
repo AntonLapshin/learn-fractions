@@ -113,15 +113,24 @@ player, badges and deploy checks all read from that catalog.
 ## 🏠 Build-a-House (Math game)
 
 The Math map also has **🏠 Build-a-House**: a building game where the math
-*is* the building. Each job runs the same loop — 📋 Plan → 🛒 Buy →
-🔨 Build → 🔍 Inspect → ⭐ Done — and the house on the plot fills in
-permanently as jobs finish. Mistakes are visible and repairable (a
-wrong-size brick visibly doesn't fill the gap; take it down and redo),
-the budget can never soft-lock (sell back leftovers, extra trader trips,
-a client loan), and game decisions are logged with benchmark tags but
-never feed the FAST score estimate.
+*is* the building. Since patch #24 the home screen is a **design studio**:
+a blueprint canvas (1 square = 5 ft × 5 ft) where client briefs are
+designed freely — drag the outline from the anchor point with live
+dimensions, predict the area before the readout is revealed, split rooms
+by drawing wall segments to exact fractions of the house (1/2 + 1/4 + 1/4;
+2/4 + 1/4 + 1/8 + 1/8 for the 1,000 sq ft family house), name rooms,
+declare their fractions, place doors, and ask the inspector, who checks
+the brief with overlays and exact numbers. Undo/redo, clear rooms/all,
+autosave and deep links (`?view=builder&job=contract2`) throughout, plus
+a free **Studio** mode with a saved-design gallery. Mistakes are
+information, not red X's: wrong sizes show the difference, and the
+inspector explains when a fraction cannot land on grid lines.
 
-MVP house (patch #23) — three jobs:
+The guided **Training Jobs** (patch #23) remain as secondary practice.
+Each job runs 📋 Plan → 🛒 Buy → 🔨 Build → 🔍 Inspect → ⭐ Done, the
+budget can never soft-lock (sell back leftovers, extra trader trips, a
+client loan), and game decisions are logged with benchmark tags but
+never feed the FAST score estimate. Three jobs:
 
 1. **🧱 Foundation** — measure the slab, count unit squares, area as
    rows × columns, square corners and parallel/perpendicular sides,
@@ -319,7 +328,7 @@ sample items.
 | `reading.js` | FAST Reading passage bank, blueprint assembly, reading scale |
 | `reading-lessons.js` | 13 interactive reading lessons, one per benchmark |
 | `movies.js` | Math Movies catalog (add a video = one entry) |
-| `builder.js` / `builder.css` | Build-a-House game (jobs, trader, economy) |
+| `builder.js` / `builder.css` | Build-a-House game (canvas contracts, studio, training jobs, trader) |
 | `url-state.js` | Deep-link URL state (vanilla adapter of use-state-in-url) |
 | `videos/` | Movie `.mp4` files and posters |
 | `docs/FAST-Grade-3-Reading-Research.md` | Reading research and build plan |
@@ -327,7 +336,7 @@ sample items.
 | `tests/reading.test.js` | Node tests for the reading bank and assembly |
 | `tests/movies.test.js` | Math Movies catalog integrity (files exist, chapters sane) |
 | `tests/url-state.test.js` | Deep-link param parsing, defaults, batch updates |
-| `tests/builder.test.js` | Build-a-House generators, trader receipts, economy |
+| `tests/builder.test.js` / `tests/canvas.test.js` | Build-a-House generators, trader, economy; canvas kernel, briefs, checker |
 
 ## Tests
 
