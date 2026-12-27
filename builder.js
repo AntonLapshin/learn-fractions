@@ -1452,6 +1452,7 @@ const BuilderGame = (() => {
   let currentJobId = null;
   function rerender() {
     if (!container) return;
+    lastDragSVG = ""; lastBriefHTML = ""; lastRoomHTML = "";
     container.innerHTML = screen === "job" && currentJobId ? renderJob(currentJobId)
       : screen === "training" ? renderHome()
       : screen === "canvas-home" ? renderCanvasHome()
@@ -1897,6 +1898,16 @@ const BuilderGame = (() => {
   let arrayHintOn = false;
   let drag = null; // {kind, startDesign, x1,y1,x2,y2, changed}
   let wallPreview = null;
+  // Drag rendering: pointermove events are coalesced to one update per
+  // animation frame, and only the SVG / changed panels are touched.
+  // A full rerender() per move replaced the whole screen subtree and
+  // replayed the card entrance animation -- the reported flicker.
+  let dragFrame = 0;
+  let pendingDragPoint = null;
+  let lastDragSave = 0;
+  let lastDragSVG = "";
+  let lastBriefHTML = "";
+  let lastRoomHTML = "";
 
   function loadCanvas() {
     if (canvasState) return canvasState;
@@ -2017,7 +2028,7 @@ const BuilderGame = (() => {
   const CNV = { cell: 44, ox: 76, oy: 76, w: 760, h: 560 };
   const gx2px = (gx) => CNV.ox + gx * CNV.cell;
   const gy2px = (gy) => CNV.oy + gy * CNV.cell;
-  function designSVG(design, opts = {}) {
+  function designSVGParts(design, opts = {}) {
     const d = normalizeDesign(design);
     const rooms = roomsForDesign(d);
     const brief = opts.brief || null;
@@ -2028,15 +2039,16 @@ const BuilderGame = (() => {
         if (c.roomKey && c.status === "close") wrongKeys.add(c.roomKey);
       });
     }
+    const staticParts = [];
     const parts = [];
-    parts.push(`<defs><pattern id="cnv-hatch" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="rgba(255,255,255,.25)"/><line x1="0" y1="0" x2="0" y2="10" stroke="rgba(90,60,140,.45)" stroke-width="3"/></pattern></defs>`);
+    staticParts.push(`<defs><pattern id="cnv-hatch" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="rgba(255,255,255,.25)"/><line x1="0" y1="0" x2="0" y2="10" stroke="rgba(90,60,140,.45)" stroke-width="3"/></pattern></defs>`);
     // plot + grid
-    parts.push(`<rect x="${gx2px(0)}" y="${gy2px(0)}" width="${CANVAS_PLOT.w * CNV.cell}" height="${CANVAS_PLOT.h * CNV.cell}" class="cnv-plot"/>`);
+    staticParts.push(`<rect x="${gx2px(0)}" y="${gy2px(0)}" width="${CANVAS_PLOT.w * CNV.cell}" height="${CANVAS_PLOT.h * CNV.cell}" class="cnv-plot"/>`);
     for (let x = 0; x <= CANVAS_PLOT.w; x++) {
-      parts.push(`<line x1="${gx2px(x)}" y1="${gy2px(0)}" x2="${gx2px(x)}" y2="${gy2px(CANVAS_PLOT.h)}" class="cnv-grid"/>`);
+      staticParts.push(`<line x1="${gx2px(x)}" y1="${gy2px(0)}" x2="${gx2px(x)}" y2="${gy2px(CANVAS_PLOT.h)}" class="cnv-grid"/>`);
     }
     for (let y = 0; y <= CANVAS_PLOT.h; y++) {
-      parts.push(`<line x1="${gx2px(0)}" y1="${gy2px(y)}" x2="${gx2px(CANVAS_PLOT.w)}" y2="${gy2px(y)}" class="cnv-grid"/>`);
+      staticParts.push(`<line x1="${gx2px(0)}" y1="${gy2px(y)}" x2="${gx2px(CANVAS_PLOT.w)}" y2="${gy2px(y)}" class="cnv-grid"/>`);
     }
     // rooms
     for (const room of rooms) {
@@ -2123,15 +2135,19 @@ const BuilderGame = (() => {
         parts.push(`<circle cx="${gx2px(o.x + o.w)}" cy="${gy2px(o.y + o.h)}" r="13" class="cnv-handle"/>`);
       }
     }
-    // anchor point
+    // anchor point (static layer, drawn above dynamic via group order)
     parts.push(`<circle cx="${gx2px(CANVAS_PLOT.anchorX)}" cy="${gy2px(CANVAS_PLOT.anchorY)}" r="8" class="cnv-anchor"/>`);
     parts.push(`<text x="${gx2px(CANVAS_PLOT.anchorX) - 14}" y="${gy2px(CANVAS_PLOT.anchorY) - 14}" text-anchor="end" class="cnv-anchor-label">start</text>`);
-    parts.push(`<text x="${CNV.w - 24}" y="34" text-anchor="middle" class="cnv-north">N ↑</text>`);
-    parts.push(`<text x="${gx2px(0)}" y="${CNV.h - 14}" class="cnv-scale">1 square = 5 ft × 5 ft = 25 sq ft</text>`);
+    staticParts.push(`<text x="${CNV.w - 24}" y="34" text-anchor="middle" class="cnv-north">N ↑</text>`);
+    staticParts.push(`<text x="${gx2px(0)}" y="${CNV.h - 14}" class="cnv-scale">1 square = 5 ft × 5 ft = 25 sq ft</text>`);
     const aria = d.outline
       ? `Blueprint canvas. House outline ${d.outline.w} squares by ${d.outline.h} squares, ${rooms.length} room${rooms.length === 1 ? "" : "s"}.`
       : "Blueprint canvas. Drag from the start point to draw the house outline.";
-    return `<svg class="cnv-svg" viewBox="0 0 ${CNV.w} ${CNV.h}" role="img" aria-label="${esc(aria)}" data-testid="canvas-svg">${parts.join("")}</svg>`;
+    return { staticHTML: staticParts.join(""), dynamicHTML: parts.join(""), aria };
+  }
+  function designSVG(design, opts = {}) {
+    const { staticHTML, dynamicHTML, aria } = designSVGParts(design, opts);
+    return `<svg class="cnv-svg" viewBox="0 0 ${CNV.w} ${CNV.h}" role="img" aria-label="${esc(aria)}" data-testid="canvas-svg"><g class="cnv-static">${staticHTML}</g><g class="cnv-dynamic">${dynamicHTML}</g></svg>`;
   }
   function designThumb(design) {
     const d = normalizeDesign(design);
@@ -2159,7 +2175,7 @@ const BuilderGame = (() => {
       const icon = status === "done" ? "✓" : status === "close" ? "◐" : "○";
       const detail = inspectorOn && !(c.id === "area" && !entry.revealed)
         ? `<span class="cnv-brief-detail">${esc(c.detail)}</span>` : "";
-      return `<li class="cnv-brief-item ${status}"><span class="cnv-brief-icon" aria-hidden="true">${icon}</span><span>${esc(label)}${detail}</span></li>`;
+      return `<li class="cnv-brief-item ${status}"><span class="cnv-brief-icon" aria-hidden="true">${icon}</span><span class="cnv-brief-label">${esc(label)}${detail}</span></li>`;
     }).join("");
     return `<section class="cnv-brief" aria-label="Client brief">
       <h2>📋 Brief: ${brief.unit === "sqft"
@@ -2236,12 +2252,133 @@ const BuilderGame = (() => {
       <button type="submit" class="btn ghost">Set size</button>
     </form>`;
   }
+  function studioReadoutHTML(entry) {
+    return `<p class="cnv-area-readout">${entry.design.outline
+      ? `Area: <strong>${entry.design.outline.w} × ${entry.design.outline.h} = ${designArea(entry.design)} squares</strong> = ${(designArea(entry.design) * 25).toLocaleString("en-US")} sq ft · Perimeter: ${designPerimeter(entry.design)} squares (${designPerimeter(entry.design) * 5} ft) · ${roomsForDesign(entry.design).length} room(s)`
+      : "Drag from the start point to draw."}</p>`;
+  }
+  // In-place update used while dragging: the screen, card, toolbar and
+  // speech bubble nodes are never replaced, so nothing re-animates or
+  // loses focus. Only changed fragments are written.
+  function updateBriefDuringDrag(entry, brief) {
+    const items = container.querySelectorAll(".cnv-brief-item");
+    const check = checkDesign(entry.design, brief);
+    if (items.length !== check.constraints.length) return;
+    check.constraints.forEach((c, i) => {
+      let status = c.status;
+      let label = c.label;
+      if (c.id === "area" && !entry.revealed) {
+        status = "todo";
+        label += " — predict the area to check";
+      }
+      const li = items[i];
+      const cls = `cnv-brief-item ${status}`;
+      if (li.className !== cls) li.className = cls;
+      const icon = status === "done" ? "✓" : status === "close" ? "◐" : "○";
+      const iconEl = li.querySelector(".cnv-brief-icon");
+      if (iconEl && iconEl.textContent !== icon) iconEl.textContent = icon;
+      const labelEl = li.querySelector(".cnv-brief-label");
+      if (labelEl) {
+        const detail = inspectorOn && !(c.id === "area" && !entry.revealed)
+          ? c.detail : "";
+        const want = label + detail;
+        if (labelEl.dataset.want !== want) {
+          labelEl.dataset.want = want;
+          labelEl.innerHTML = esc(label) +
+            (detail ? `<span class="cnv-brief-detail">${esc(detail)}</span>` : "");
+        }
+      }
+    });
+  }
+  function updateCanvasDuringDrag() {
+    const entry = canvasEntry();
+    if (!entry || !container) return;
+    const brief = currentBrief();
+    const isStudio = screen === "studio";
+    const dyn = container.querySelector(".cnv-dynamic");
+    if (dyn) {
+      const { dynamicHTML, aria } = designSVGParts(entry.design,
+        { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true });
+      if (dynamicHTML !== lastDragSVG) {
+        lastDragSVG = dynamicHTML;
+        dyn.innerHTML = dynamicHTML;
+        const svg = container.querySelector(".cnv-svg");
+        if (svg && svg.getAttribute("aria-label") !== aria) {
+          svg.setAttribute("aria-label", aria);
+        }
+      }
+    }
+    if (brief) updateBriefDuringDrag(entry, brief);
+    const roomSlot = container.querySelector(".cnv-room-slot");
+    if (roomSlot) {
+      const html = selectedRoomHTML(entry, brief);
+      if (html !== lastRoomHTML) { lastRoomHTML = html; roomSlot.innerHTML = html; }
+    }
+    const slot = container.querySelector(".cnv-readout-slot");
+    if (slot) {
+      const html = isStudio ? studioReadoutHTML(entry) : predictionHTML(entry, brief);
+      const form = slot.querySelector("[data-predict-form]");
+      if (form && html.includes("data-predict-form")) {
+        // Keep the typed prediction and focus; update only the numbers.
+        const strong = form.querySelector("strong");
+        const next = html.match(/<strong>([^<]*)<\/strong>/);
+        if (strong && next && strong.textContent !== next[1]) strong.textContent = next[1];
+        const hint = form.querySelector(".cnv-hint-text");
+        const nextHint = html.match(/<span class="cnv-hint-text">([^<]*)<\/span>/);
+        if (hint && nextHint && hint.textContent !== nextHint[1]) hint.textContent = nextHint[1];
+      } else if (slot.innerHTML !== html) {
+        slot.innerHTML = html;
+      }
+    }
+    const o = entry.design.outline;
+    for (const [sel, val] of [["#cnv-w", o ? o.w : ""], ["#cnv-h", o ? o.h : ""]]) {
+      const input = container.querySelector(sel);
+      if (input && document.activeElement !== input &&
+          input.value !== String(val)) input.value = val;
+    }
+    // Autosave during a long drag, throttled; pointerup always saves.
+    const now = Date.now();
+    if (now - lastDragSave > 750) { lastDragSave = now; saveCanvas(); }
+  }
+  function scheduleDragRender() {
+    if (dragFrame) return;
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      if (pendingDragPoint) {
+        const p = pendingDragPoint;
+        pendingDragPoint = null;
+        applyDragPoint(p);
+      }
+      updateCanvasDuringDrag();
+    });
+  }
+  function applyDragPoint(p) {
+    const entry = canvasEntry();
+    if (!entry || !drag) return;
+    if (drag.kind === "outline") {
+      applyOutlineDrag(p);
+    } else if (drag.kind === "wall") {
+      const d = entry.design;
+      let ex = Math.max(d.outline.x, Math.min(d.outline.x + d.outline.w, Math.round(p.gx)));
+      let ey = Math.max(d.outline.y, Math.min(d.outline.y + d.outline.h, Math.round(p.gy)));
+      if (Math.abs(ex - drag.x1) >= Math.abs(ey - drag.y1)) ey = drag.y1;
+      else ex = drag.x1;
+      wallPreview = { x1: drag.x1, y1: drag.y1, x2: ex, y2: ey };
+      drag.changed = ex !== drag.x1 || ey !== drag.y1;
+    }
+  }
   function renderCanvasScreen() {
     const entry = canvasEntry();
     const brief = currentBrief();
     const isStudio = screen === "studio";
     const def = CANVAS_CONTRACTS.find((c) => c.id === screen);
     const title = isStudio ? "🎨 Design Studio" : `${def.icon} ${def.title}`;
+    // Prime drag-update caches so the first drag frame writes nothing
+    // that is already on screen.
+    lastBriefHTML = brief ? briefPanelHTML(entry, brief) : "";
+    lastRoomHTML = selectedRoomHTML(entry, brief);
+    lastDragSVG = designSVGParts(entry.design,
+      { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true }).dynamicHTML;
     return `
     <div class="lesson-head">
       <button type="button" class="back-btn" data-cact="canvas-home">🏠 Design studio</button>
@@ -2250,16 +2387,14 @@ const BuilderGame = (() => {
     <section class="card bld-card cnv-root">
       ${brief ? speech("Client", "🧑", CANVAS_CONTRACTS.find((c) => c.id === screen).client) : speech("Builder", "👷", "Design anything. The canvas measures it.")}
       ${entry.feedback ? `<p class="bld-feedback" role="status">${esc(entry.feedback)}</p>` : ""}
-      ${brief ? briefPanelHTML(entry, brief) : ""}
+      ${brief ? lastBriefHTML : ""}
       ${toolbarHTML(entry)}
       <div class="cnv-canvas-wrap">${designSVG(entry.design,
         { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true })}</div>
-      ${isStudio
-        ? `<p class="cnv-area-readout">${entry.design.outline
-            ? `Area: <strong>${entry.design.outline.w} × ${entry.design.outline.h} = ${designArea(entry.design)} squares</strong> = ${(designArea(entry.design) * 25).toLocaleString("en-US")} sq ft · Perimeter: ${designPerimeter(entry.design)} squares (${designPerimeter(entry.design) * 5} ft) · ${roomsForDesign(entry.design).length} room(s)`
-            : "Drag from the start point to draw."}</p>`
-        : predictionHTML(entry, brief)}
-      ${selectedRoomHTML(entry, brief)}
+      <div class="cnv-readout-slot">${isStudio
+        ? studioReadoutHTML(entry)
+        : predictionHTML(entry, brief)}</div>
+      <div class="cnv-room-slot">${lastRoomHTML}</div>
       <div class="btn-row cnv-actions">
         ${brief ? `<button type="button" class="btn coral" data-cact="inspector" data-testid="inspector-btn">🦉 Ask the inspector</button>` : ""}
         ${isStudio ? `<button type="button" class="btn coral" data-cact="save-design" data-testid="save-design">💾 Save to gallery</button>` : ""}
@@ -2552,12 +2687,14 @@ const BuilderGame = (() => {
     if (canvasTool === "outline") {
       drag = { kind: "outline", startDesign: cloneDesign(d), changed: false };
       applyOutlineDrag(p);
+      updateCanvasDuringDrag();
     } else if (canvasTool === "wall") {
       if (!d.outline) { entry.feedback = "Draw the outline first, then split it into rooms."; rerender(); return; }
       const sx = Math.max(d.outline.x, Math.min(d.outline.x + d.outline.w, Math.round(p.gx)));
       const sy = Math.max(d.outline.y, Math.min(d.outline.y + d.outline.h, Math.round(p.gy)));
       drag = { kind: "wall", startDesign: cloneDesign(d), x1: sx, y1: sy, changed: false };
       wallPreview = { x1: sx, y1: sy, x2: sx, y2: sy };
+      updateCanvasDuringDrag();
     } else if (canvasTool === "door") {
       placeDoor(p);
     } else if (canvasTool === "erase") {
@@ -2582,33 +2719,23 @@ const BuilderGame = (() => {
         s.y1 >= d.outline.y && s.y2 <= d.outline.y + h);
       mergeWalls(d);
       if (drag) drag.changed = true;
-      rerender();
     }
   }
   function onPointerMove(e) {
     if (!drag) return;
     const p = pointerGrid(e);
     if (!p) return;
-    const entry = canvasEntry();
-    if (!entry) return;
-    if (drag.kind === "outline") {
-      applyOutlineDrag(p);
-    } else if (drag.kind === "wall") {
-      const d = entry.design;
-      let ex = Math.max(d.outline.x, Math.min(d.outline.x + d.outline.w, Math.round(p.gx)));
-      let ey = Math.max(d.outline.y, Math.min(d.outline.y + d.outline.h, Math.round(p.gy)));
-      if (Math.abs(ex - drag.x1) >= Math.abs(ey - drag.y1)) ey = drag.y1;
-      else ex = drag.x1;
-      const next = { x1: drag.x1, y1: drag.y1, x2: ex, y2: ey };
-      if (JSON.stringify(next) !== JSON.stringify(wallPreview)) {
-        wallPreview = next;
-        drag.changed = ex !== drag.x1 || ey !== drag.y1;
-        rerender();
-      }
-    }
+    pendingDragPoint = p;
+    scheduleDragRender();
   }
   function onPointerUp(e) {
     if (!drag) return;
+    if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
+    if (pendingDragPoint) {
+      const p = pendingDragPoint;
+      pendingDragPoint = null;
+      applyDragPoint(p);
+    }
     const entry = canvasEntry();
     const finished = drag;
     drag = null;

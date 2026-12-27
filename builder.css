@@ -8,6 +8,10 @@
   .bld-entry-house { flex: none; }
 }
 .bld-card { animation: rise .45s ease both; }
+/* Canvas screens re-render on interaction; replaying the entrance
+   animation on every redraw is the flicker Anton reported. */
+.bld-card.cnv-root { animation: none; }
+.cnv-root .mascot { animation: none; }
 .bld-house { width: 100%; max-width: 640px; height: auto; display: block; margin: 6px auto; }
 .bld-sun { fill: #ffd93d; stroke: #e0a400; stroke-width: 3; }
 .bld-cloud { fill: #ffffff; opacity: .85; }

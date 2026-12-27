@@ -136,3 +136,24 @@ test("canvas state: validation, gallery, undo shape, no leaks", () => {
     assert.ok(app.includes(`"${job}"`), `router allows ${job}`);
   }
 });
+
+test("canvas drag rendering does not flicker (patch #25 regression)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "builder.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "builder.css"), "utf8");
+  // Entrance animation must not replay on canvas redraws.
+  assert.ok(/\.bld-card\.cnv-root\s*\{\s*animation:\s*none/.test(css),
+    "canvas card has no entrance animation");
+  // Dragging coalesces pointermove to one update per animation frame
+  // and updates only the dynamic SVG layer in place.
+  assert.ok(src.includes("requestAnimationFrame"), "rAF-coalesced drag");
+  assert.ok(src.includes("updateCanvasDuringDrag"), "in-place drag update");
+  assert.ok(src.includes('class="cnv-static"') && src.includes('class="cnv-dynamic"'),
+    "static grid layer separated from dynamic layer");
+  const move = src.slice(src.indexOf("function onPointerMove"),
+    src.indexOf("function onPointerUp"));
+  assert.ok(move.includes("scheduleDragRender"), "pointermove schedules a frame");
+  assert.ok(!move.includes("rerender()"), "pointermove never full-rerenders");
+  const outline = src.slice(src.indexOf("function applyOutlineDrag"),
+    src.indexOf("function onPointerMove"));
+  assert.ok(!outline.includes("rerender()"), "outline drag mutates only");
+});
