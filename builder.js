@@ -301,8 +301,8 @@ function validateBuilderState(raw) {
    Grade 3 FAST limits. Rooms are connected components of unit
    squares separated by wall edges — exact integer arithmetic only,
    T-junctions and partial walls handled naturally. */
-const CANVAS_PLOT = { w: 14, h: 10, anchorX: 1, anchorY: 1 };
-const CANVAS_ROOM_LABELS = ["Living", "Kitchen", "Bedroom", "Bath",
+const CANVAS_PLOT = { w: 18, h: 11, anchorX: 1, anchorY: 1 };
+const CANVAS_ROOM_LABELS = ["Living", "Kitchen", "Bedroom", "Bathroom",
   "Hall", "Studio", "Playroom", "Porch"];
 const CANVAS_ROOM_COLORS = ["#ffd9a0", "#b8ecdf", "#ffc2d9", "#c9d8ff",
   "#e6d7ff", "#fff3b0", "#c8f2c8", "#ffd6c2"];
@@ -317,8 +317,8 @@ function normalizeDesign(raw) {
   if (raw.outline && Number.isFinite(raw.outline.w) && Number.isFinite(raw.outline.h)) {
     d.outline = {
       x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY,
-      w: Math.max(1, Math.min(12, Math.round(raw.outline.w))),
-      h: Math.max(1, Math.min(8, Math.round(raw.outline.h))),
+      w: Math.max(1, Math.min(16, Math.round(raw.outline.w))),
+      h: Math.max(1, Math.min(9, Math.round(raw.outline.h))),
     };
   }
   const segOk = (s) => s && [s.x1, s.y1, s.x2, s.y2].every(Number.isFinite) &&
@@ -333,8 +333,9 @@ function normalizeDesign(raw) {
     .slice(0, 40);
   d.labelAnchors = (Array.isArray(raw.labelAnchors) ? raw.labelAnchors : [])
     .filter((a) => a && Number.isFinite(a.x) && Number.isFinite(a.y) &&
-      CANVAS_ROOM_LABELS.includes(a.label))
-    .map((a) => ({ x: Math.round(a.x), y: Math.round(a.y), label: a.label }))
+      (CANVAS_ROOM_LABELS.includes(a.label) || a.label === "Bath"))
+    .map((a) => ({ x: Math.round(a.x), y: Math.round(a.y),
+      label: a.label === "Bath" ? "Bathroom" : a.label }))
     .slice(0, 24);
   return d;
 }
@@ -414,43 +415,87 @@ function reducedFrac(n, d) {
 }
 const roomFraction = (room, total) => (total ? reducedFrac(room.area, total) : [0, 1]);
 
-const CANVAS_CONTRACTS = [
-  { id: "contract1", icon: "🛖", title: "Tiny Cabin",
-    client: "A cabin with three rooms, please!" },
-  { id: "contract2", icon: "🏡", title: "Family House",
-    client: "We need a 1,000 sq ft family house." },
+const CANVAS_PAINTS = [
+  { name: "Sunny Yellow", hex: "#f2c230" },
+  { name: "Sky Blue", hex: "#4da3ff" },
+  { name: "Coral Pink", hex: "#ff7f6b" },
+  { name: "Mint Green", hex: "#3ecf8e" },
+  { name: "Lavender", hex: "#9b7ff2" },
+  { name: "Brick Red", hex: "#c6503c" },
 ];
+const CANVAS_CONTRACTS = [
+  { id: "contract1", icon: "🛖", title: "Tiny Cabin", animal: "rabbit",
+    clientName: "Ruby the Rabbit" },
+  { id: "contract2", icon: "🏡", title: "Family House", animal: "fox",
+    clientName: "Felix the Fox" },
+  { id: "contract3", icon: "🏘️", title: "Big House", animal: "bear",
+    clientName: "Bruno the Bear" },
+  { id: "contract4", icon: "🏰", title: "Grand House", animal: "penguin",
+    clientName: "Pippa the Penguin" },
+];
+/* Brief variants per contract. The client states square feet and room
+   fractions only -- never the derived square counts. Totals are
+   multiples of 25 so the plan-the-squares step has an exact answer,
+   and every variant is proven guillotine-partitionable by
+   validateBrief across seeds in tests. */
+const CANVAS_BRIEF_VARIANTS = {
+  contract1: [
+    { total: 24, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bathroom", [1, 4]]] },
+    { total: 20, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bathroom", [1, 4]]] },
+    { total: 30, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]], ["Bathroom", [1, 6]]] },
+    { total: 24, rooms: [["Living", [3, 4]], ["Kitchen", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 24, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]], ["Bathroom", [1, 6]]] },
+  ],
+  contract2: [
+    { total: 40, rooms: [["Living", [2, 4]], ["Kitchen", [1, 4]],
+      ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 32, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]],
+      ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 48, rooms: [["Living", [2, 4]], ["Kitchen", [1, 4]],
+      ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 40, rooms: [["Living", [3, 8]], ["Kitchen", [3, 8]],
+      ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 36, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]],
+      ["Bedroom", [1, 12]], ["Bathroom", [1, 12]]] },
+  ],
+  contract3: [
+    { total: 60, rooms: [["Living", [1, 3]], ["Kitchen", [1, 6]],
+      ["Bedroom", [1, 6]], ["Bedroom", [1, 6]], ["Bathroom", [1, 6]]] },
+    { total: 48, rooms: [["Living", [1, 2]], ["Kitchen", [1, 8]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 64, rooms: [["Living", [3, 8]], ["Kitchen", [1, 8]],
+      ["Bedroom", [1, 4]], ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+    { total: 60, rooms: [["Living", [1, 2]], ["Kitchen", [1, 6]],
+      ["Bedroom", [1, 6]], ["Bathroom", [1, 12]], ["Hall", [1, 12]]] },
+    { total: 56, rooms: [["Living", [3, 8]], ["Kitchen", [1, 8]],
+      ["Bedroom", [1, 4]], ["Bedroom", [1, 8]], ["Bathroom", [1, 8]]] },
+  ],
+  contract4: [
+    { total: 80, rooms: [["Living", [1, 4]], ["Kitchen", [1, 8]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]], ["Bathroom", [1, 8]],
+      ["Playroom", [1, 4]]] },
+    { total: 72, rooms: [["Living", [1, 3]], ["Kitchen", [1, 6]],
+      ["Bedroom", [1, 6]], ["Bedroom", [1, 12]], ["Bathroom", [1, 12]],
+      ["Playroom", [1, 6]]] },
+    { total: 64, rooms: [["Living", [1, 4]], ["Kitchen", [1, 8]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]], ["Bathroom", [1, 8]],
+      ["Playroom", [1, 4]]] },
+    { total: 80, rooms: [["Living", [3, 8]], ["Kitchen", [1, 8]],
+      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]], ["Bathroom", [1, 8]],
+      ["Hall", [1, 8]]] },
+    { total: 72, rooms: [["Living", [1, 2]], ["Kitchen", [1, 6]],
+      ["Bedroom", [1, 12]], ["Bedroom", [1, 12]], ["Bathroom", [1, 12]],
+      ["Playroom", [1, 12]]] },
+  ],
+};
 function briefForContract(contractId, seed = 0) {
   const s = Math.abs(Math.round(seed) || 0);
-  if (contractId === "contract1") {
-    const variants = [
-      { total: 24, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bedroom", [1, 4]]] },
-      { total: 20, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bedroom", [1, 4]]] },
-      { total: 30, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]], ["Bedroom", [1, 6]]] },
-      { total: 24, rooms: [["Living", [3, 4]], ["Kitchen", [1, 8]], ["Bedroom", [1, 8]]] },
-      { total: 36, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]], ["Bedroom", [1, 4]]] },
-    ];
-    const v = variants[s % variants.length];
-    return { contractId, seed: s, totalSquares: v.total, totalSqFt: v.total * 25,
-      unit: "squares", doorsEachRoom: true,
-      rooms: v.rooms.map(([label, frac]) => ({ label, frac,
-        squares: v.total * frac[0] / frac[1] })) };
-  }
-  const variants = [
-    { total: 40, rooms: [["Living", [2, 4]], ["Kitchen", [1, 4]],
-      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]]] },
-    { total: 32, rooms: [["Living", [1, 2]], ["Kitchen", [1, 4]],
-      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]]] },
-    { total: 48, rooms: [["Living", [2, 4]], ["Kitchen", [1, 4]],
-      ["Bedroom", [1, 8]], ["Bedroom", [1, 8]]] },
-    { total: 40, rooms: [["Living", [3, 8]], ["Kitchen", [3, 8]],
-      ["Bedroom", [1, 4]]] },
-    { total: 36, rooms: [["Living", [1, 2]], ["Kitchen", [1, 3]],
-      ["Bedroom", [1, 6]]] },
-  ];
+  const variants = CANVAS_BRIEF_VARIANTS[contractId] || CANVAS_BRIEF_VARIANTS.contract1;
   const v = variants[s % variants.length];
-  return { contractId: "contract2", seed: s, totalSquares: v.total,
-    totalSqFt: v.total * 25, unit: "sqft", doorsEachRoom: false,
+  const paint = CANVAS_PAINTS[(s + contractId.length) % CANVAS_PAINTS.length];
+  return { contractId, seed: s, totalSquares: v.total,
+    totalSqFt: v.total * 25, unit: "sqft", doorsEachRoom: true,
+    paint: { ...paint, coverageFt: 50 },
     rooms: v.rooms.map(([label, frac]) => ({ label, frac,
       squares: v.total * frac[0] / frac[1] })) };
 }
@@ -483,10 +528,10 @@ function validateBrief(brief) {
   if (brief.rooms.some((r) => !Number.isInteger(r.squares) || r.squares < 1)) return false;
   if (brief.rooms.reduce((s, r) => s + r.squares, 0) !== brief.totalSquares) return false;
   const areas = brief.rooms.map((r) => r.squares);
-  for (let w = 2; w <= 12; w++) {
+  for (let w = 2; w <= 16; w++) {
     if (brief.totalSquares % w) continue;
     const h = brief.totalSquares / w;
-    if (h >= 2 && h <= 8 && canPartition(w, h, areas)) return true;
+    if (h >= 2 && h <= 9 && canPartition(w, h, areas)) return true;
   }
   return false;
 }
@@ -498,15 +543,13 @@ function checkDesign(design, brief) {
   const rooms = roomsForDesign(d);
   const area = designArea(d);
   const constraints = [];
-  const areaLabel = brief.unit === "sqft"
-    ? `Area is ${brief.totalSqFt.toLocaleString("en-US")} sq ft (${brief.totalSquares} squares)`
-    : `Area is ${brief.totalSquares} squares`;
+  const areaLabel = `Area is ${brief.totalSqFt.toLocaleString("en-US")} sq ft`;
   constraints.push({
     id: "area", benchmark: "MA.3.GR.2.2", label: areaLabel,
     status: !d.outline ? "todo" : area === brief.totalSquares ? "done" : "close",
     detail: !d.outline ? "Drag from the anchor point to draw the house."
       : area === brief.totalSquares
-        ? `${d.outline.w} × ${d.outline.h} = ${area} squares${brief.unit === "sqft" ? ` = ${brief.totalSqFt.toLocaleString("en-US")} sq ft` : ""}. Exact!`
+        ? `${d.outline.w} × ${d.outline.h} = ${area} squares = ${brief.totalSqFt.toLocaleString("en-US")} sq ft. Exact!`
         : `${d.outline.w} × ${d.outline.h} = ${area} squares — ${Math.abs(area - brief.totalSquares)} square${Math.abs(area - brief.totalSquares) === 1 ? "" : "s"} ${area > brief.totalSquares ? "too big" : "too small"}.`,
   });
   const used = new Set();
@@ -566,21 +609,189 @@ function fractionImpossibleAdvice(design, brief) {
   return `A ${bad.frac[0]}/${bad.frac[1]} room cannot land on grid lines in a ${area}-square house — ${bad.frac[1]} does not split ${area} evenly. Try an outline whose area ${bad.frac[1]} divides, like ${brief.totalSquares} squares.`;
 }
 
+/* Socratic inspector (patch #26). Questions are generated from the
+   ACTUAL design and brief; expected answers live here and in saved
+   state, never in the rendered DOM before scoring. At least one
+   skeptical challenge is always asked, even for a perfect design. */
+function inspectorQuestions(design, brief, plan, paint) {
+  const d = normalizeDesign(design);
+  const rooms = roomsForDesign(d);
+  const total = designArea(d);
+  const o = d.outline || { w: 0, h: 0 };
+  const bathroom = rooms.find((r) => r.label === "Bathroom");
+  const livingReq = brief.rooms.find((r) => r.label === "Living") || brief.rooms[0];
+  const living = rooms.find((r) => r.label === livingReq.label);
+  const perimFt = designPerimeter(d) * 5;
+  const coverage = (brief.paint && brief.paint.coverageFt) || 50;
+  const planTxt = plan && plan.totalSquares
+    ? `You planned ${plan.totalSquares} squares. Are you sure that is right? `
+    : "";
+  return [
+    { id: "total-squares", benchmark: "MA.3.GR.2.2",
+      prompt: `${planTxt}How many grid squares are in your whole house?`,
+      fields: [{ key: "total", label: "squares in the whole house", expected: total }],
+      pushback: "Count again — point at each square, row by row." },
+    { id: "prove-outline", benchmark: "MA.3.GR.2.2",
+      prompt: "Prove it: how many squares long and how many squares wide is your outline?",
+      fields: [{ key: "length", label: "squares long", expected: o.w },
+        { key: "width", label: "squares wide", expected: o.h }],
+      acceptSwapped: true,
+      pushback: "Walk your finger along the top edge and count, then down the side." },
+    { id: "bathroom-squares", benchmark: "MA.3.GR.2.2",
+      prompt: "How many squares are in the bathroom?",
+      fields: [{ key: "bathroom", label: "squares in the bathroom",
+        expected: bathroom ? bathroom.area : 0 }],
+      pushback: "Count only the squares inside the bathroom walls." },
+    { id: "skeptical-fraction", benchmark: "MA.3.FR.1.1",
+      prompt: `I don't think the ${livingReq.label.toLowerCase()} is ${fracText(livingReq.frac)} of the house. Prove it to me.`,
+      fields: [{ key: "room", label: `${livingReq.label.toLowerCase()} squares`,
+          expected: living ? living.area : 0 },
+        { key: "whole", label: "squares in the whole house", expected: total }],
+      pushback: "Count the room's squares first, then the whole house. Two counts." },
+    { id: "perimeter-feet", benchmark: "MA.3.GR.2.4",
+      prompt: "Now the outside walls. Each grid square is 5 ft wide. How long is the long side in feet, the short side in feet, and all the way around?",
+      fields: [{ key: "longFt", label: "long side (ft)", expected: Math.max(o.w, o.h) * 5 },
+        { key: "shortFt", label: "short side (ft)", expected: Math.min(o.w, o.h) * 5 },
+        { key: "perimeterFt", label: "all the way around (ft)", expected: perimFt }],
+      pushback: "Add the four sides one at a time: long, short, long, short." },
+    { id: "paint-cans", benchmark: "MA.3.AR.1.1",
+      prompt: `One can of paint covers ${coverage} ft of outside wall, and you cannot buy part of a can. How many cans does this house need?`,
+      fields: [{ key: "cans", label: "cans needed",
+        expected: perimFt ? Math.ceil(perimFt / coverage) : 0 }],
+      pushback: `Skip-count by ${coverage} until you pass the wall length. The last can still counts.` },
+  ];
+}
+function checkInspectorAnswer(question, values) {
+  if (!question || !values) return false;
+  const got = question.fields.map((f) => Number(values[f.key]));
+  if (got.some((n) => !Number.isFinite(n))) return false;
+  const want = question.fields.map((f) => f.expected);
+  if (got.every((n, i) => n === want[i])) return true;
+  if (question.acceptSwapped && got.length === 2) {
+    return got[0] === want[1] && got[1] === want[0];
+  }
+  return false;
+}
+/* Final inspector score, 0-100. Failures are named only here, after
+   scoring -- this is the reveal. Never feeds the FAST estimate. */
+function scoreDesign(design, brief, plan, paint, proof) {
+  const d = normalizeDesign(design);
+  const rooms = roomsForDesign(d);
+  const check = checkDesign(d, brief);
+  const failures = [];
+  let points = 0;
+  const add = (pts, ok, failMsg) => {
+    if (ok) points += pts; else if (failMsg) failures.push(failMsg);
+  };
+  // Plan calculations (10)
+  add(5, !!(plan && plan.squareSqFt === 25),
+    `One grid square is 5 × 5 = 25 sq ft${plan && plan.squareSqFt ? `, not ${plan.squareSqFt}` : ""}.`);
+  add(5, !!(plan && plan.totalSquares === brief.totalSquares),
+    `A ${brief.totalSqFt.toLocaleString("en-US")} sq ft house needs ${brief.totalSquares} squares${plan && plan.totalSquares ? `, not ${plan.totalSquares}` : ""}.`);
+  // Design area (15)
+  const areaC = check.constraints.find((c) => c.id === "area");
+  add(15, areaC.status === "done", `House size: ${areaC.detail}`);
+  // Rooms (30, shared across brief rooms)
+  const roomCs = check.constraints.filter((c) => c.id.startsWith("room-"));
+  const perRoom = roomCs.length ? 30 / roomCs.length : 0;
+  for (const c of roomCs) add(perRoom, c.status === "done", c.detail);
+  // Exactly the brief rooms, labeled (10)
+  const exactC = check.constraints.find((c) => c.id === "rooms-exact");
+  add(10, exactC.status === "done", exactC.detail);
+  // Doors (10)
+  const doorsC = check.constraints.find((c) => c.id === "doors");
+  if (doorsC) add(10, doorsC.status === "done", doorsC.detail);
+  else points += 10;
+  // Paint (15): right color, perimeter entry, enough cans, exact cans
+  const perimFt = designPerimeter(d) * 5;
+  const coverage = (brief.paint && brief.paint.coverageFt) || 50;
+  const cansNeeded = perimFt ? Math.ceil(perimFt / coverage) : 0;
+  const bought = paint && Number.isFinite(paint.cans) ? paint.cans : 0;
+  add(4, !!(paint && brief.paint && paint.colorName === brief.paint.name),
+    `The client asked for ${brief.paint ? brief.paint.name : "their color"} paint.`);
+  add(4, !!(paint && paint.perimeterFt === perimFt),
+    `The outside walls add up to ${perimFt} ft${paint && paint.perimeterFt ? `, not ${paint.perimeterFt} ft` : ""}.`);
+  add(4, bought >= cansNeeded && cansNeeded > 0,
+    `${bought} can${bought === 1 ? "" : "s"} will not cover ${perimFt} ft of wall — the house needs ${cansNeeded}.`);
+  add(3, bought === cansNeeded && cansNeeded > 0,
+    bought > cansNeeded
+      ? `${bought} cans is more than the house needs (${cansNeeded}).`
+      : null);
+  // Proof answers (10): full credit first try, half on the retry
+  const proofList = Array.isArray(proof) ? proof : [];
+  if (proofList.length) {
+    const per = 10 / proofList.length;
+    for (const pr of proofList) {
+      if (pr && pr.correct && pr.attempts <= 1) points += per;
+      else if (pr && pr.correct) points += per / 2;
+    }
+    const missed = proofList.filter((pr) => !pr || !pr.correct).length;
+    if (missed) failures.push(`The inspector's proof questions: ${missed} still not proven.`);
+  }
+  points = Math.round(points);
+  const compliant = areaC.status === "done" &&
+    roomCs.every((c) => c.status === "done") &&
+    exactC.status === "done" && (!doorsC || doorsC.status === "done") &&
+    bought >= cansNeeded && cansNeeded > 0 &&
+    !!(paint && brief.paint && paint.colorName === brief.paint.name);
+  const stars = points >= 90 ? 3 : points >= 70 ? 2 : points >= 50 ? 1 : 0;
+  return { points, max: 100, stars, compliant, failures,
+    rooms: rooms.length, area: designArea(d) };
+}
+
 function newCanvasState() {
-  return { v: 2, contracts: {}, studio: { design: emptyDesign(), undo: [], redo: [] },
+  return { v: 3, contracts: {}, studio: { design: emptyDesign(), undo: [], redo: [] },
     gallery: [], log: [], nextDesignId: 1 };
 }
+function defaultContractEntry() {
+  return { seed: 0, design: emptyDesign(), undo: [], redo: [],
+    agreed: false, step: 1, plan: { squareSqFt: null, totalSquares: null },
+    paint: { colorName: "", perimeterFt: null, cans: null, done: false },
+    inspector: null, completed: false, bestStars: 0, bestScore: 0,
+    checks: 0, feedback: "" };
+}
+function normalizeContractEntry(raw) {
+  const c = Object.assign(defaultContractEntry(), raw || {});
+  c.design = normalizeDesign(c.design);
+  c.seed = Math.abs(Math.round(c.seed) || 0);
+  c.undo = Array.isArray(c.undo) ? c.undo.slice(-50).map(normalizeDesign) : [];
+  c.redo = Array.isArray(c.redo) ? c.redo.slice(-50).map(normalizeDesign) : [];
+  // Patch #24/#25 saves had no client/step state: an in-progress design
+  // means the client was already met, so resume inside the flow.
+  if (!raw || raw.agreed === undefined) c.agreed = !!c.design.outline;
+  c.agreed = !!c.agreed;
+  c.step = Math.max(1, Math.min(5, Math.round(c.step) || 1));
+  const plan = (raw && raw.plan) || {};
+  c.plan = {
+    squareSqFt: Number.isFinite(plan.squareSqFt) ? plan.squareSqFt : null,
+    totalSquares: Number.isFinite(plan.totalSquares) ? plan.totalSquares : null,
+  };
+  const paint = (raw && raw.paint) || {};
+  c.paint = {
+    colorName: typeof paint.colorName === "string" ? paint.colorName : "",
+    perimeterFt: Number.isFinite(paint.perimeterFt) ? paint.perimeterFt : null,
+    cans: Number.isFinite(paint.cans) ? paint.cans : null,
+    done: !!paint.done,
+  };
+  c.inspector = raw && raw.inspector && Array.isArray(raw.inspector.questions)
+    ? raw.inspector : null;
+  c.completed = !!c.completed;
+  c.bestStars = Math.max(0, Math.min(3, Math.round(c.bestStars) || 0));
+  c.bestScore = Math.max(0, Math.min(100, Math.round(c.bestScore) || 0));
+  c.checks = Math.max(0, Math.round(c.checks) || 0);
+  c.feedback = typeof c.feedback === "string" ? c.feedback : "";
+  delete c.predicted; delete c.revealed; delete c.declared; delete c.declaredCorrect;
+  return c;
+}
 function validateCanvasState(raw) {
-  if (!raw || typeof raw !== "object" || raw.v !== 2) return null;
+  if (!raw || typeof raw !== "object" || (raw.v !== 2 && raw.v !== 3)) return null;
   const s = Object.assign(newCanvasState(), raw);
-  s.contracts = raw.contracts && typeof raw.contracts === "object" ? raw.contracts : {};
-  for (const id of Object.keys(s.contracts)) {
-    const c = s.contracts[id] || {};
-    c.design = normalizeDesign(c.design);
-    c.seed = Math.abs(Math.round(c.seed) || 0);
-    c.undo = Array.isArray(c.undo) ? c.undo.slice(-50).map(normalizeDesign) : [];
-    c.redo = Array.isArray(c.redo) ? c.redo.slice(-50).map(normalizeDesign) : [];
-    s.contracts[id] = c;
+  s.v = 3;
+  s.contracts = {};
+  const rawContracts = raw.contracts && typeof raw.contracts === "object"
+    ? raw.contracts : {};
+  for (const id of Object.keys(rawContracts)) {
+    s.contracts[id] = normalizeContractEntry(rawContracts[id]);
   }
   s.studio = raw.studio && typeof raw.studio === "object" ? raw.studio : s.studio;
   s.studio.design = normalizeDesign(s.studio.design);
@@ -1452,7 +1663,7 @@ const BuilderGame = (() => {
   let currentJobId = null;
   function rerender() {
     if (!container) return;
-    lastDragSVG = ""; lastBriefHTML = ""; lastRoomHTML = "";
+    lastDragSVG = ""; lastRoomHTML = "";
     container.innerHTML = screen === "job" && currentJobId ? renderJob(currentJobId)
       : screen === "training" ? renderHome()
       : screen === "canvas-home" ? renderCanvasHome()
@@ -1888,14 +2099,13 @@ const BuilderGame = (() => {
   }
 
   /* ---------- canvas UI (patch #24) ---------- */
-  const CANVAS_STORE_KEY = "builder.v2";
+  const CANVAS_STORE_KEY = "builder.v3";
+  const CANVAS_STORE_KEY_V2 = "builder.v2";
+  const CONTRACT_IDS = CANVAS_CONTRACTS.map((c) => c.id);
   let canvasState = null;
-  let screen = "canvas-home"; // canvas-home|contract1|contract2|studio|training|job
+  let screen = "canvas-home"; // canvas-home|contract1..4|studio|training|job
   let canvasTool = "outline";
   let selectedRoomKey = null;
-  let inspectorOn = false;
-  let inspectorMsg = "";
-  let arrayHintOn = false;
   let drag = null; // {kind, startDesign, x1,y1,x2,y2, changed}
   let wallPreview = null;
   // Drag rendering: pointermove events are coalesced to one update per
@@ -1906,13 +2116,16 @@ const BuilderGame = (() => {
   let pendingDragPoint = null;
   let lastDragSave = 0;
   let lastDragSVG = "";
-  let lastBriefHTML = "";
   let lastRoomHTML = "";
 
   function loadCanvas() {
     if (canvasState) return canvasState;
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(CANVAS_STORE_KEY)); } catch { raw = null; }
+    if (!raw) {
+      // Migrate patch #24/#25 saves (builder.v2) into the v3 shape.
+      try { raw = JSON.parse(localStorage.getItem(CANVAS_STORE_KEY_V2)); } catch { raw = null; }
+    }
     canvasState = validateCanvasState(raw) || newCanvasState();
     saveCanvas();
     return canvasState;
@@ -1929,9 +2142,7 @@ const BuilderGame = (() => {
   function ensureContract(id) {
     loadCanvas();
     if (!canvasState.contracts[id]) {
-      canvasState.contracts[id] = { seed: 0, design: emptyDesign(), undo: [], redo: [],
-        predicted: null, revealed: false, declared: {}, declaredCorrect: false,
-        completed: false, bestStars: 0, checks: 0, feedback: "" };
+      canvasState.contracts[id] = defaultContractEntry();
       saveCanvas();
     }
     return canvasState.contracts[id];
@@ -1939,11 +2150,11 @@ const BuilderGame = (() => {
   function canvasEntry() {
     loadCanvas();
     if (screen === "studio") return canvasState.studio;
-    if (screen === "contract1" || screen === "contract2") return ensureContract(screen);
+    if (CONTRACT_IDS.includes(screen)) return ensureContract(screen);
     return null;
   }
   function currentBrief() {
-    if (screen !== "contract1" && screen !== "contract2") return null;
+    if (!CONTRACT_IDS.includes(screen)) return null;
     return briefForContract(screen, ensureContract(screen).seed);
   }
   function pushUndo(entry) {
@@ -1991,28 +2202,8 @@ const BuilderGame = (() => {
     }
   }
   function afterCanvasChange() {
-    const entry = canvasEntry();
-    const brief = currentBrief();
-    if (entry && brief) {
-      const check = checkDesign(entry.design, brief);
-      if (check.complete && !entry.completed) {
-        entry.completed = true;
-        let stars = 1;
-        if (entry.predicted && entry.predicted.correctFirst) stars++;
-        if (entry.declaredCorrect) stars++;
-        const prev = entry.bestStars || 0;
-        if (stars > prev) {
-          entry.bestStars = stars;
-          if (ctx && ctx.awardStars) ctx.awardStars(stars - prev);
-        }
-        entry.feedback = `🎉 The client loves it! Brief complete — ${stars} star${stars === 1 ? "" : "s"}. Redraw it your way, or take a new client brief.`;
-        logCanvas({ contract: screen, benchmark: "contract-complete", stars });
-        if (ctx && ctx.confetti) ctx.confetti(90);
-        if (ctx && ctx.soundGood) ctx.soundGood();
-      } else if (!check.complete) {
-        entry.completed = false;
-      }
-    }
+    // No auto-completion and no status hints during design (patch #26):
+    // only the end-of-job inspector scores the design.
     saveCanvas();
   }
   function mutateCanvas(fn) {
@@ -2025,20 +2216,13 @@ const BuilderGame = (() => {
     rerender();
   }
 
-  const CNV = { cell: 44, ox: 76, oy: 76, w: 760, h: 560 };
+  const CNV = { cell: 36, ox: 62, oy: 62, w: 760, h: 540 };
   const gx2px = (gx) => CNV.ox + gx * CNV.cell;
   const gy2px = (gy) => CNV.oy + gy * CNV.cell;
   function designSVGParts(design, opts = {}) {
     const d = normalizeDesign(design);
     const rooms = roomsForDesign(d);
     const brief = opts.brief || null;
-    const check = brief ? checkDesign(d, brief) : null;
-    const wrongKeys = new Set();
-    if (opts.inspector && check) {
-      check.constraints.forEach((c) => {
-        if (c.roomKey && c.status === "close") wrongKeys.add(c.roomKey);
-      });
-    }
     const staticParts = [];
     const parts = [];
     staticParts.push(`<defs><pattern id="cnv-hatch" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="rgba(255,255,255,.25)"/><line x1="0" y1="0" x2="0" y2="10" stroke="rgba(90,60,140,.45)" stroke-width="3"/></pattern></defs>`);
@@ -2055,20 +2239,17 @@ const BuilderGame = (() => {
       const unlabeled = !room.label && rooms.length > 1;
       for (const [cx, cy] of room.cells) {
         parts.push(`<rect x="${gx2px(cx)}" y="${gy2px(cy)}" width="${CNV.cell}" height="${CNV.cell}" fill="${room.color}" class="cnv-room-cell"/>`);
-        if (unlabeled || wrongKeys.has(room.key)) {
+        if (unlabeled) {
           parts.push(`<rect x="${gx2px(cx)}" y="${gy2px(cy)}" width="${CNV.cell}" height="${CNV.cell}" fill="url(#cnv-hatch)" pointer-events="none"/>`);
         }
       }
       if (selectedRoomKey === room.key && opts.interactive) {
         parts.push(`<rect x="${gx2px(room.x) + 3}" y="${gy2px(room.y) + 3}" width="${room.w * CNV.cell - 6}" height="${room.h * CNV.cell - 6}" class="cnv-selected"/>`);
       }
-      if (wrongKeys.has(room.key)) {
-        parts.push(`<rect x="${gx2px(room.x) + 2}" y="${gy2px(room.y) + 2}" width="${room.w * CNV.cell - 4}" height="${room.h * CNV.cell - 4}" class="cnv-wrong"/>`);
-      }
       const cxp = gx2px(room.x + room.w / 2), cyp = gy2px(room.y + room.h / 2);
-      const entry = opts.entry;
-      const declared = entry && entry.declared && entry.declared[room.key];
-      const showFrac = opts.studio || opts.inspector || declared;
+      // Room fractions are the builder's own work on contracts;
+      // only the free-design studio prints them.
+      const showFrac = !!opts.studio;
       const total = designArea(d);
       const fracTxt = showFrac && total
         ? ` · ${fracText(roomFraction(room, total))}` : "";
@@ -2082,13 +2263,6 @@ const BuilderGame = (() => {
           parts.push(`<text x="${cxp}" y="${cyp + 20}" text-anchor="middle" class="cnv-room-dim">${room.w} × ${room.h}${fracTxt}</text>`);
         }
       }
-    }
-    // area difference ghost (inspector, too small)
-    if (opts.inspector && brief && d.outline && designArea(d) < brief.totalSquares) {
-      const diff = brief.totalSquares - designArea(d);
-      const gw = Math.ceil(diff / d.outline.h);
-      parts.push(`<rect x="${gx2px(d.outline.x + d.outline.w)}" y="${gy2px(d.outline.y)}" width="${gw * CNV.cell}" height="${d.outline.h * CNV.cell}" class="cnv-ghost-diff"/>`);
-      parts.push(`<text x="${gx2px(d.outline.x + d.outline.w + gw / 2)}" y="${gy2px(d.outline.y) - 10}" text-anchor="middle" class="cnv-diff-label">+${diff} squares</text>`);
     }
     // walls
     for (const s of d.walls) {
@@ -2120,17 +2294,20 @@ const BuilderGame = (() => {
     // outline + dimensions outside the shape
     if (d.outline) {
       const o = d.outline;
+      if (opts.paintHex) {
+        parts.push(`<rect x="${gx2px(o.x) - 7}" y="${gy2px(o.y) - 7}" width="${o.w * CNV.cell + 14}" height="${o.h * CNV.cell + 14}" class="cnv-paint-wall" stroke="${opts.paintHex}"/>`);
+      }
       parts.push(`<rect x="${gx2px(o.x)}" y="${gy2px(o.y)}" width="${o.w * CNV.cell}" height="${o.h * CNV.cell}" class="cnv-outline"/>`);
       const topY = gy2px(o.y) - 26;
       parts.push(`<line x1="${gx2px(o.x)}" y1="${topY}" x2="${gx2px(o.x + o.w)}" y2="${topY}" class="cnv-dim-line"/>`);
       parts.push(`<line x1="${gx2px(o.x)}" y1="${topY - 6}" x2="${gx2px(o.x)}" y2="${topY + 6}" class="cnv-dim-line"/>`);
       parts.push(`<line x1="${gx2px(o.x + o.w)}" y1="${topY - 6}" x2="${gx2px(o.x + o.w)}" y2="${topY + 6}" class="cnv-dim-line"/>`);
-      parts.push(`<text x="${gx2px(o.x + o.w / 2)}" y="${topY - 10}" text-anchor="middle" class="cnv-dim-label">${o.w} squares · ${o.w * 5} ft</text>`);
+      parts.push(`<text x="${gx2px(o.x + o.w / 2)}" y="${topY - 10}" text-anchor="middle" class="cnv-dim-label">${o.w} squares${opts.studio ? ` · ${o.w * 5} ft` : ""}</text>`);
       const leftX = gx2px(o.x) - 26;
       parts.push(`<line x1="${leftX}" y1="${gy2px(o.y)}" x2="${leftX}" y2="${gy2px(o.y + o.h)}" class="cnv-dim-line"/>`);
       parts.push(`<line x1="${leftX - 6}" y1="${gy2px(o.y)}" x2="${leftX + 6}" y2="${gy2px(o.y)}" class="cnv-dim-line"/>`);
       parts.push(`<line x1="${leftX - 6}" y1="${gy2px(o.y + o.h)}" x2="${leftX + 6}" y2="${gy2px(o.y + o.h)}" class="cnv-dim-line"/>`);
-      parts.push(`<text x="${leftX - 12}" y="${gy2px(o.y + o.h / 2)}" text-anchor="middle" class="cnv-dim-label" transform="rotate(-90 ${leftX - 12} ${gy2px(o.y + o.h / 2)})">${o.h} squares · ${o.h * 5} ft</text>`);
+      parts.push(`<text x="${leftX - 12}" y="${gy2px(o.y + o.h / 2)}" text-anchor="middle" class="cnv-dim-label" transform="rotate(-90 ${leftX - 12} ${gy2px(o.y + o.h / 2)})">${o.h} squares${opts.studio ? ` · ${o.h * 5} ft` : ""}</text>`);
       if (opts.interactive) {
         parts.push(`<circle cx="${gx2px(o.x + o.w)}" cy="${gy2px(o.y + o.h)}" r="13" class="cnv-handle"/>`);
       }
@@ -2139,7 +2316,7 @@ const BuilderGame = (() => {
     parts.push(`<circle cx="${gx2px(CANVAS_PLOT.anchorX)}" cy="${gy2px(CANVAS_PLOT.anchorY)}" r="8" class="cnv-anchor"/>`);
     parts.push(`<text x="${gx2px(CANVAS_PLOT.anchorX) - 14}" y="${gy2px(CANVAS_PLOT.anchorY) - 14}" text-anchor="end" class="cnv-anchor-label">start</text>`);
     staticParts.push(`<text x="${CNV.w - 24}" y="34" text-anchor="middle" class="cnv-north">N ↑</text>`);
-    staticParts.push(`<text x="${gx2px(0)}" y="${CNV.h - 14}" class="cnv-scale">1 square = 5 ft × 5 ft = 25 sq ft</text>`);
+    staticParts.push(`<text x="${gx2px(0)}" y="${CNV.h - 14}" class="cnv-scale">1 square = 5 ft × 5 ft${opts.studio ? " = 25 sq ft" : ""}</text>`);
     const aria = d.outline
       ? `Blueprint canvas. House outline ${d.outline.w} squares by ${d.outline.h} squares, ${rooms.length} room${rooms.length === 1 ? "" : "s"}.`
       : "Blueprint canvas. Drag from the start point to draw the house outline.";
@@ -2163,94 +2340,213 @@ const BuilderGame = (() => {
     return `<svg class="cnv-thumb" viewBox="0 0 ${ox * 2 + d.outline.w * cell} ${oy * 2 + d.outline.h * cell}" aria-hidden="true">${parts.join("")}</svg>`;
   }
 
-  function briefPanelHTML(entry, brief) {
-    const check = checkDesign(entry.design, brief);
-    const items = check.constraints.map((c) => {
-      let status = c.status;
-      let label = c.label;
-      if (c.id === "area" && !entry.revealed) {
-        status = "todo";
-        label += " — predict the area to check";
-      }
-      const icon = status === "done" ? "✓" : status === "close" ? "◐" : "○";
-      const detail = inspectorOn && !(c.id === "area" && !entry.revealed)
-        ? `<span class="cnv-brief-detail">${esc(c.detail)}</span>` : "";
-      return `<li class="cnv-brief-item ${status}"><span class="cnv-brief-icon" aria-hidden="true">${icon}</span><span class="cnv-brief-label">${esc(label)}${detail}</span></li>`;
-    }).join("");
-    return `<section class="cnv-brief" aria-label="Client brief">
-      <h2>📋 Brief: ${brief.unit === "sqft"
-        ? `${brief.totalSqFt.toLocaleString("en-US")} sq ft house`
-        : `${brief.totalSquares}-square cabin`}</h2>
-      <ul>${items}</ul>
-      ${inspectorMsg ? `<p class="cnv-inspector-msg" role="status">🦉 ${esc(inspectorMsg)}</p>` : ""}
+  /* Requirements as the client stated them: square feet, room
+     fractions, paint. No derived squares, no status, no hints. */
+  function requirementsHTML(brief) {
+    const def = CANVAS_CONTRACTS.find((c) => c.id === brief.contractId);
+    return `<section class="cnv-brief" aria-label="Client requirements">
+      <h2>📋 ${esc(def ? def.clientName : "Client")} wants</h2>
+      <ul>
+        <li>A house of <strong>${brief.totalSqFt.toLocaleString("en-US")} sq ft</strong></li>
+        ${brief.rooms.map((r) =>
+          `<li>${esc(r.label)} — <strong>${r.frac[0]}/${r.frac[1]}</strong> of the house</li>`).join("")}
+        <li>A door in every room</li>
+        <li>Outside walls painted <strong>${esc(brief.paint.name)}</strong> — one can covers ${brief.paint.coverageFt} ft of wall</li>
+      </ul>
     </section>`;
   }
-  function predictionHTML(entry, brief) {
-    const d = entry.design;
-    if (!d.outline) {
-      return `<p class="cnv-tip">👆 Drag from the <strong>start</strong> point to draw the house. Watch the length and width as you drag.</p>`;
+  function animalSVG(animal) {
+    const bodies = {
+      rabbit: `<ellipse cx="70" cy="34" rx="13" ry="32" fill="#e8e2f5" stroke="#8a7bb8" stroke-width="4"/><ellipse cx="112" cy="34" rx="13" ry="32" fill="#e8e2f5" stroke="#8a7bb8" stroke-width="4"/><ellipse cx="70" cy="38" rx="6" ry="22" fill="#ffc2d9"/><ellipse cx="112" cy="38" rx="6" ry="22" fill="#ffc2d9"/><circle cx="91" cy="96" r="42" fill="#f4f0fc" stroke="#8a7bb8" stroke-width="4"/><circle cx="76" cy="90" r="5" fill="#2b2350"/><circle cx="106" cy="90" r="5" fill="#2b2350"/><path d="M86 104 q5 5 10 0" fill="none" stroke="#e63950" stroke-width="4" stroke-linecap="round"/><rect x="84" y="110" width="14" height="12" rx="3" fill="#fff" stroke="#8a7bb8" stroke-width="3"/>`,
+      fox: `<path d="M52 62 L44 18 L84 44 Z" fill="#f08c3c" stroke="#bc5a1c" stroke-width="4"/><path d="M130 62 L138 18 L98 44 Z" fill="#f08c3c" stroke="#bc5a1c" stroke-width="4"/><circle cx="91" cy="88" r="46" fill="#f6a24d" stroke="#bc5a1c" stroke-width="4"/><path d="M58 104 q33 34 66 0 q-10 30 -33 30 q-23 0 -33 -30" fill="#fff4e6"/><circle cx="74" cy="82" r="5" fill="#2b2350"/><circle cx="108" cy="82" r="5" fill="#2b2350"/><ellipse cx="91" cy="108" rx="8" ry="6" fill="#2b2350"/>`,
+      bear: `<circle cx="56" cy="52" r="17" fill="#a9744f" stroke="#7c4f2e" stroke-width="4"/><circle cx="126" cy="52" r="17" fill="#a9744f" stroke="#7c4f2e" stroke-width="4"/><circle cx="56" cy="52" r="8" fill="#e8c39a"/><circle cx="126" cy="52" r="8" fill="#e8c39a"/><circle cx="91" cy="92" r="46" fill="#b9835a" stroke="#7c4f2e" stroke-width="4"/><ellipse cx="91" cy="108" rx="20" ry="15" fill="#e8c39a"/><circle cx="74" cy="84" r="5" fill="#2b2350"/><circle cx="108" cy="84" r="5" fill="#2b2350"/><ellipse cx="91" cy="102" rx="8" ry="6" fill="#2b2350"/>`,
+      penguin: `<ellipse cx="91" cy="86" rx="46" ry="56" fill="#33415e" stroke="#1e2740" stroke-width="4"/><ellipse cx="91" cy="102" rx="30" ry="40" fill="#ffffff"/><circle cx="76" cy="66" r="5" fill="#fff"/><circle cx="106" cy="66" r="5" fill="#fff"/><path d="M82 76 L100 76 L91 88 Z" fill="#f2a541"/><ellipse cx="70" cy="146" rx="14" ry="6" fill="#f2a541"/><ellipse cx="112" cy="146" rx="14" ry="6" fill="#f2a541"/>`,
+    };
+    return `<svg class="cnv-client-art" viewBox="0 0 182 160" role="img" aria-label="Your client">${bodies[animal] || bodies.rabbit}</svg>`;
+  }
+  function clientIntroHTML(entry, brief) {
+    const def = CANVAS_CONTRACTS.find((c) => c.id === brief.contractId);
+    const roomList = brief.rooms.map((r) =>
+      `a ${r.label.toLowerCase()} that is ${r.frac[0]}/${r.frac[1]} of the house`).join(", ");
+    return `<section class="card bld-card cnv-root">
+      <div class="cnv-client">
+        ${animalSVG(def.animal)}
+        <div class="cnv-client-speech">
+          <h2>${esc(def.clientName)}</h2>
+          <p>“Hello, builder! I want to hire you to build my house.
+          It should be <strong>${brief.totalSqFt.toLocaleString("en-US")} sq ft</strong>,
+          with ${esc(roomList)}, a door in every room, and the outside
+          walls painted <strong>${esc(brief.paint.name)}</strong>.
+          One can of paint covers ${brief.paint.coverageFt} ft of wall.
+          Can you build it?”</p>
+          <button type="button" class="btn coral cnv-agree" data-cact="agree" data-testid="agree-btn">Agree 🤝</button>
+        </div>
+      </div>
+    </section>`;
+  }
+  const CANVAS_STEPS = ["Plan the squares", "Walls & rooms", "Doors", "Paint", "Inspector"];
+  function stepTabsHTML(entry) {
+    return `<div class="cnv-steps" role="tablist" aria-label="Building steps">
+      ${CANVAS_STEPS.map((label, i) =>
+        `<button type="button" role="tab" aria-selected="${entry.step === i + 1}"
+          class="btn ${entry.step === i + 1 ? "coral" : "ghost"} cnv-step-tab"
+          data-cact="step" data-step="${i + 1}" data-testid="step-${i + 1}">${i + 1}. ${label}</button>`).join("")}
+    </div>`;
+  }
+  function stepPanelHTML(entry, brief) {
+    const rooms = roomsForDesign(entry.design);
+    if (entry.step === 1) {
+      const plan = entry.plan;
+      return `<section class="cnv-step-panel" aria-label="Step 1: plan the squares">
+        <h3>1. Plan the squares</h3>
+        <form class="cnv-plan-form" data-plan-form data-testid="plan-form">
+          <label>One grid square is 5 ft by 5 ft. How many square feet is that?
+            <input id="cnv-plan-square" type="number" inputmode="numeric" min="1" max="999"
+              value="${plan.squareSqFt === null ? "" : plan.squareSqFt}" required> sq ft</label>
+          <label>The house must be ${brief.totalSqFt.toLocaleString("en-US")} sq ft.
+            How many grid squares is that?
+            <input id="cnv-plan-total" type="number" inputmode="numeric" min="1" max="999"
+              value="${plan.totalSquares === null ? "" : plan.totalSquares}" required> squares</label>
+          <button type="submit" class="btn coral">Save my plan</button>
+        </form>
+        ${plan.totalSquares !== null
+          ? `<p class="cnv-your-plan" data-testid="your-plan">Your plan: <strong>${plan.totalSquares} squares</strong>. You can change it anytime.</p>`
+          : ""}
+        <p class="cnv-tip">👆 Then drag from the <strong>start</strong> point to draw the outline.
+        The labels show squares — the rest is your math.</p>
+        <div class="btn-row"><button type="button" class="btn coral" data-cact="next-step"
+          data-testid="next-step" ${plan.totalSquares === null || !entry.design.outline ? "disabled" : ""}>
+          Done — walls next ➜</button></div>
+      </section>`;
     }
-    if (entry.revealed) {
-      const area = designArea(d);
-      return `<p class="cnv-area-readout" data-testid="area-readout">Area: <strong>${d.outline.w} × ${d.outline.h} = ${area} squares</strong>${brief && brief.unit === "sqft" ? ` = <strong>${(area * 25).toLocaleString("en-US")} sq ft</strong>` : ""} · Perimeter: ${designPerimeter(d)} squares (${designPerimeter(d) * 5} ft)</p>`;
+    if (entry.step === 2) {
+      return `<section class="cnv-step-panel" aria-label="Step 2: walls and rooms">
+        <h3>2. Walls &amp; rooms</h3>
+        ${entry.plan.totalSquares !== null
+          ? `<p class="cnv-your-plan">Your plan: <strong>${entry.plan.totalSquares} squares</strong></p>` : ""}
+        <p class="cnv-tip">Draw walls to split the house, then tap each room with
+        <strong>Select</strong> and name it: ${brief.rooms.map((r) =>
+          `${esc(r.label)} ${r.frac[0]}/${r.frac[1]}`).join(" · ")}.</p>
+        <div class="btn-row"><button type="button" class="btn coral" data-cact="next-step"
+          data-testid="next-step" ${rooms.length < 2 ? "disabled" : ""}>Done — doors next ➜</button></div>
+      </section>`;
     }
-    return `<form class="cnv-predict" data-predict-form data-testid="predict-form">
-      <label>Predict first: <strong>${d.outline.w} × ${d.outline.h} =</strong>
-      <input id="cnv-predict" type="number" inputmode="numeric" min="1" max="999"
-        aria-label="Your predicted area in squares" required> squares</label>
-      <button type="submit" class="btn coral">Check my prediction</button>
-      <button type="button" class="btn ghost" data-cact="array-hint">Array hint</button>
-      ${arrayHintOn ? `<span class="cnv-hint-text">Count one row: ${d.outline.w} squares. There are ${d.outline.h} rows like it. Skip-count by ${d.outline.w}.</span>` : ""}
-    </form>`;
+    if (entry.step === 3) {
+      return `<section class="cnv-step-panel" aria-label="Step 3: doors">
+        <h3>3. Doors</h3>
+        <p class="cnv-tip">🚪 Put a door in every room. Tap a wall with the door tool.</p>
+        <div class="btn-row"><button type="button" class="btn coral" data-cact="next-step"
+          data-testid="next-step" ${entry.design.doors.length < 1 ? "disabled" : ""}>Done — paint next ➜</button></div>
+      </section>`;
+    }
+    if (entry.step === 4) {
+      const paint = entry.paint;
+      return `<section class="cnv-step-panel" aria-label="Step 4: paint">
+        <h3>4. Paint the outside walls</h3>
+        <p class="cnv-tip">The client asked for <strong>${esc(brief.paint.name)}</strong>.
+        One can covers ${brief.paint.coverageFt} ft of outside wall, and you
+        cannot buy part of a can. Work out how long the outside walls are,
+        then how many cans to buy.</p>
+        <div class="cnv-paint-row" role="group" aria-label="Paint color">
+          ${CANVAS_PAINTS.map((c) =>
+            `<button type="button" class="cnv-paint-swatch ${paint.colorName === c.name ? "on" : ""}"
+              data-cact="paint-color" data-color="${esc(c.name)}"
+              aria-pressed="${paint.colorName === c.name}">
+              <span class="cnv-swatch-dot" style="background:${c.hex}"></span>${esc(c.name)}</button>`).join("")}
+        </div>
+        <form class="cnv-plan-form" data-paint-form data-testid="paint-form">
+          <label>Outside walls, all the way around:
+            <input id="cnv-paint-perim" type="number" inputmode="numeric" min="1" max="9999"
+              value="${paint.perimeterFt === null ? "" : paint.perimeterFt}" required> ft</label>
+          <label>Cans to buy:
+            <input id="cnv-paint-cans" type="number" inputmode="numeric" min="1" max="99"
+              value="${paint.cans === null ? "" : paint.cans}" required> cans</label>
+          <button type="submit" class="btn coral">Paint the walls 🎨</button>
+        </form>
+        ${paint.done ? `<p class="cnv-your-plan">🎨 Painted ${esc(paint.colorName)} with ${paint.cans} can${paint.cans === 1 ? "" : "s"}.</p>` : ""}
+        <div class="btn-row"><button type="button" class="btn coral" data-cact="next-step"
+          data-testid="next-step" ${paint.done ? "" : "disabled"}>Done — call the inspector ➜</button></div>
+      </section>`;
+    }
+    return inspectorPanelHTML(entry, brief);
+  }
+  function inspectorPanelHTML(entry, brief) {
+    const insp = entry.inspector;
+    if (!insp || !insp.started) {
+      return `<section class="cnv-step-panel" aria-label="Step 5: inspector">
+        <h3>5. The inspector</h3>
+        <p class="cnv-tip">🦉 The inspector will check your design and ask you
+        to prove your numbers, one question at a time.</p>
+        <div class="btn-row"><button type="button" class="btn coral" data-cact="call-inspector"
+          data-testid="call-inspector">🦉 Call the inspector</button></div>
+      </section>`;
+    }
+    if (insp.finished && insp.score) {
+      const sc = insp.score;
+      return `<section class="cnv-step-panel cnv-verdict" aria-label="Inspector verdict" data-testid="verdict">
+        <h3>🦉 Inspector's verdict</h3>
+        <p class="cnv-score"><strong>${sc.points} / 100</strong> ${"⭐".repeat(sc.stars)}${sc.stars ? "" : "— no stars yet"}</p>
+        ${sc.compliant
+          ? `<p class="cnv-tip">🎉 The design matches the client's wishes. Beautiful work, builder!</p>`
+          : `<p class="cnv-tip">Here is what the inspector found:</p>
+             <ul class="cnv-failures">${sc.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`}
+        ${sc.compliant && sc.failures.length
+          ? `<ul class="cnv-failures">${sc.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
+        <div class="btn-row">
+          <button type="button" class="btn coral" data-cact="back-to-drawing" data-testid="back-to-drawing">✏️ Back to drawing</button>
+          <button type="button" class="btn ghost" data-cact="call-inspector" data-testid="re-inspect">🦉 Inspect again</button>
+          <button type="button" class="btn ghost" data-cact="replay" data-testid="replay-contract">🔁 New client</button>
+        </div>
+      </section>`;
+    }
+    const q = insp.questions[insp.idx];
+    return `<section class="cnv-step-panel" aria-label="Step 5: inspector" data-testid="inspector-question">
+      <h3>🦉 Inspector — question ${insp.idx + 1} of ${insp.questions.length}</h3>
+      <p class="cnv-inspector-q">${esc(q.prompt)}</p>
+      ${insp.pushback ? `<p class="cnv-inspector-msg" role="status">🦉 ${esc(insp.pushback)}</p>` : ""}
+      <form class="cnv-plan-form" data-inspector-form>
+        ${q.fields.map((f) =>
+          `<label>${esc(f.label)}: <input type="number" inputmode="numeric" min="0" max="9999"
+            name="${esc(f.key)}" data-field="${esc(f.key)}" required></label>`).join("")}
+        <button type="submit" class="btn coral">Answer</button>
+      </form>
+    </section>`;
   }
   function selectedRoomHTML(entry, brief) {
     const rooms = roomsForDesign(entry.design);
     const room = rooms.find((r) => r.key === selectedRoomKey);
     if (!room) {
-      return `<p class="cnv-tip">Tap a room with the <strong>Select</strong> tool to name it${brief ? " and declare its fraction" : ""}.</p>`;
+      return brief && entry.step === 2
+        ? `<p class="cnv-tip">Tap a room with the <strong>Select</strong> tool to name it.</p>` : "";
     }
     const total = designArea(entry.design);
-    const declared = entry.declared && entry.declared[room.key];
-    const fracChoices = brief
-      ? [...new Map(brief.rooms.map((r) => [`${r.frac[0]}/${r.frac[1]}`, r.frac])).values()]
-      : [];
     return `<section class="cnv-room-panel" aria-label="Selected room">
-      <h3>${esc(room.label || "Unnamed room")} — ${room.w} × ${room.h} squares (${room.w * 5} × ${room.h * 5} ft)${room.rectangular ? "" : " · not a rectangle yet"}</h3>
+      <h3>${esc(room.label || "Unnamed room")} — ${room.w} × ${room.h} squares${brief ? "" : ` (${room.w * 5} × ${room.h * 5} ft)`}${room.rectangular ? "" : " · not a rectangle yet"}</h3>
       <div class="cnv-label-row" role="group" aria-label="Room name">
         ${CANVAS_ROOM_LABELS.map((label) =>
           `<button type="button" class="btn ${room.label === label ? "coral" : "ghost"} cnv-label-btn" data-cact="label-room" data-label="${label}">${label}</button>`).join("")}
       </div>
-      ${brief ? (declared || inspectorOn
-        ? `<p class="cnv-room-frac">This room is <strong>${fracText(roomFraction(room, total))}</strong> of the house (${room.area} of ${total} squares).</p>`
-        : `<div class="cnv-declare"><span>Declare its fraction:</span>
-            ${fracChoices.map((f) =>
-              `<button type="button" class="btn ghost" data-cact="declare" data-frac="${f[0]}/${f[1]}">${f[0]}/${f[1]}</button>`).join("")}
-          </div>`)
-        : `<p class="cnv-room-frac">Area ${room.area} squares = ${room.area * 25} sq ft · ${fracText(roomFraction(room, total))} of the house.</p>`}
+      ${brief ? "" : `<p class="cnv-room-frac">Area ${room.area} squares = ${room.area * 25} sq ft · ${fracText(roomFraction(room, total))} of the house.</p>`}
     </section>`;
   }
-  function toolbarHTML(entry) {
-    const tools = [
-      ["outline", "⬜ Outline"], ["wall", "🧱 Wall"], ["door", "🚪 Door"],
-      ["select", "👆 Select"], ["erase", "🧽 Erase"],
-    ];
+  function toolbarHTML(entry, brief) {
+    let tools;
+    if (!brief) {
+      tools = [["outline", "⬜ Outline"], ["wall", "🧱 Wall"], ["door", "🚪 Door"],
+        ["select", "👆 Select"], ["erase", "🧽 Erase"]];
+    } else if (entry.step === 1) tools = [["outline", "⬜ Outline"]];
+    else if (entry.step === 2) tools = [["wall", "🧱 Wall"], ["select", "👆 Select"], ["erase", "🧽 Erase"]];
+    else if (entry.step === 3) tools = [["door", "🚪 Door"], ["erase", "🧽 Erase"]];
+    else tools = [];
+    if (!tools.length && brief) return "";
     return `<div class="cnv-toolbar" role="toolbar" aria-label="Design tools">
       ${tools.map(([id, label]) =>
         `<button type="button" class="btn ${canvasTool === id ? "coral" : "ghost"} cnv-tool" data-cact="tool" data-tool="${id}" aria-pressed="${canvasTool === id}">${label}</button>`).join("")}
       <button type="button" class="btn ghost cnv-tool" data-cact="undo" ${entry.undo.length ? "" : "disabled"}>↩ Undo</button>
       <button type="button" class="btn ghost cnv-tool" data-cact="redo" ${entry.redo.length ? "" : "disabled"}>↪ Redo</button>
-      <button type="button" class="btn ghost cnv-tool" data-cact="clear-rooms">Clear rooms</button>
+      ${!brief || entry.step >= 2 ? `<button type="button" class="btn ghost cnv-tool" data-cact="clear-rooms">Clear rooms</button>` : ""}
       <button type="button" class="btn ghost cnv-tool" data-cact="clear-all">Clear all</button>
-    </div>
-    <form class="cnv-dims" data-dims-form>
-      <label>Width <input id="cnv-w" type="number" min="1" max="12" value="${entry.design.outline ? entry.design.outline.w : ""}" aria-label="Width in squares"></label>
-      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="w" data-delta="-1" aria-label="Narrower">−</button>
-      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="w" data-delta="1" aria-label="Wider">+</button>
-      <label>Height <input id="cnv-h" type="number" min="1" max="8" value="${entry.design.outline ? entry.design.outline.h : ""}" aria-label="Height in squares"></label>
-      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="h" data-delta="-1" aria-label="Shorter">−</button>
-      <button type="button" class="btn ghost cnv-nudge" data-cact="nudge" data-dim="h" data-delta="1" aria-label="Taller">+</button>
-      <button type="submit" class="btn ghost">Set size</button>
-    </form>`;
+    </div>`;
   }
   function studioReadoutHTML(entry) {
     return `<p class="cnv-area-readout">${entry.design.outline
@@ -2260,35 +2556,10 @@ const BuilderGame = (() => {
   // In-place update used while dragging: the screen, card, toolbar and
   // speech bubble nodes are never replaced, so nothing re-animates or
   // loses focus. Only changed fragments are written.
-  function updateBriefDuringDrag(entry, brief) {
-    const items = container.querySelectorAll(".cnv-brief-item");
-    const check = checkDesign(entry.design, brief);
-    if (items.length !== check.constraints.length) return;
-    check.constraints.forEach((c, i) => {
-      let status = c.status;
-      let label = c.label;
-      if (c.id === "area" && !entry.revealed) {
-        status = "todo";
-        label += " — predict the area to check";
-      }
-      const li = items[i];
-      const cls = `cnv-brief-item ${status}`;
-      if (li.className !== cls) li.className = cls;
-      const icon = status === "done" ? "✓" : status === "close" ? "◐" : "○";
-      const iconEl = li.querySelector(".cnv-brief-icon");
-      if (iconEl && iconEl.textContent !== icon) iconEl.textContent = icon;
-      const labelEl = li.querySelector(".cnv-brief-label");
-      if (labelEl) {
-        const detail = inspectorOn && !(c.id === "area" && !entry.revealed)
-          ? c.detail : "";
-        const want = label + detail;
-        if (labelEl.dataset.want !== want) {
-          labelEl.dataset.want = want;
-          labelEl.innerHTML = esc(label) +
-            (detail ? `<span class="cnv-brief-detail">${esc(detail)}</span>` : "");
-        }
-      }
-    });
+  function paintHexFor(entry, brief) {
+    if (!brief || !entry.paint || !entry.paint.done) return "";
+    const c = CANVAS_PAINTS.find((x) => x.name === entry.paint.colorName);
+    return c ? c.hex : "";
   }
   function updateCanvasDuringDrag() {
     const entry = canvasEntry();
@@ -2298,7 +2569,8 @@ const BuilderGame = (() => {
     const dyn = container.querySelector(".cnv-dynamic");
     if (dyn) {
       const { dynamicHTML, aria } = designSVGParts(entry.design,
-        { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true });
+        { brief, entry, studio: isStudio, interactive: true,
+          paintHex: paintHexFor(entry, brief) });
       if (dynamicHTML !== lastDragSVG) {
         lastDragSVG = dynamicHTML;
         dyn.innerHTML = dynamicHTML;
@@ -2308,33 +2580,17 @@ const BuilderGame = (() => {
         }
       }
     }
-    if (brief) updateBriefDuringDrag(entry, brief);
     const roomSlot = container.querySelector(".cnv-room-slot");
     if (roomSlot) {
       const html = selectedRoomHTML(entry, brief);
       if (html !== lastRoomHTML) { lastRoomHTML = html; roomSlot.innerHTML = html; }
     }
-    const slot = container.querySelector(".cnv-readout-slot");
-    if (slot) {
-      const html = isStudio ? studioReadoutHTML(entry) : predictionHTML(entry, brief);
-      const form = slot.querySelector("[data-predict-form]");
-      if (form && html.includes("data-predict-form")) {
-        // Keep the typed prediction and focus; update only the numbers.
-        const strong = form.querySelector("strong");
-        const next = html.match(/<strong>([^<]*)<\/strong>/);
-        if (strong && next && strong.textContent !== next[1]) strong.textContent = next[1];
-        const hint = form.querySelector(".cnv-hint-text");
-        const nextHint = html.match(/<span class="cnv-hint-text">([^<]*)<\/span>/);
-        if (hint && nextHint && hint.textContent !== nextHint[1]) hint.textContent = nextHint[1];
-      } else if (slot.innerHTML !== html) {
-        slot.innerHTML = html;
+    if (isStudio) {
+      const slot = container.querySelector(".cnv-readout-slot");
+      if (slot) {
+        const html = studioReadoutHTML(entry);
+        if (slot.innerHTML !== html) slot.innerHTML = html;
       }
-    }
-    const o = entry.design.outline;
-    for (const [sel, val] of [["#cnv-w", o ? o.w : ""], ["#cnv-h", o ? o.h : ""]]) {
-      const input = container.querySelector(sel);
-      if (input && document.activeElement !== input &&
-          input.value !== String(val)) input.value = val;
     }
     // Autosave during a long drag, throttled; pointerup always saves.
     const now = Date.now();
@@ -2367,39 +2623,43 @@ const BuilderGame = (() => {
       drag.changed = ex !== drag.x1 || ey !== drag.y1;
     }
   }
+  function toolForStep(entry, brief) {
+    if (!brief) return canvasTool;
+    return entry.step === 1 ? "outline" : entry.step === 2 ? "wall"
+      : entry.step === 3 ? "door" : canvasTool;
+  }
   function renderCanvasScreen() {
     const entry = canvasEntry();
     const brief = currentBrief();
     const isStudio = screen === "studio";
     const def = CANVAS_CONTRACTS.find((c) => c.id === screen);
     const title = isStudio ? "🎨 Design Studio" : `${def.icon} ${def.title}`;
-    // Prime drag-update caches so the first drag frame writes nothing
-    // that is already on screen.
-    lastBriefHTML = brief ? briefPanelHTML(entry, brief) : "";
-    lastRoomHTML = selectedRoomHTML(entry, brief);
-    lastDragSVG = designSVGParts(entry.design,
-      { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true }).dynamicHTML;
-    return `
-    <div class="lesson-head">
+    const head = `<div class="lesson-head">
       <button type="button" class="back-btn" data-cact="canvas-home">🏠 Design studio</button>
       <h1>${title}</h1>
-    </div>
+    </div>`;
+    if (brief && !entry.agreed) return head + clientIntroHTML(entry, brief);
+    // Prime drag-update caches so the first drag frame writes nothing
+    // that is already on screen.
+    lastRoomHTML = selectedRoomHTML(entry, brief);
+    lastDragSVG = designSVGParts(entry.design,
+      { brief, entry, studio: isStudio, interactive: true,
+        paintHex: paintHexFor(entry, brief) }).dynamicHTML;
+    return `
+    ${head}
     <section class="card bld-card cnv-root">
-      ${brief ? speech("Client", "🧑", CANVAS_CONTRACTS.find((c) => c.id === screen).client) : speech("Builder", "👷", "Design anything. The canvas measures it.")}
+      ${isStudio ? speech("Builder", "👷", "Design anything. The canvas measures it.") : ""}
       ${entry.feedback ? `<p class="bld-feedback" role="status">${esc(entry.feedback)}</p>` : ""}
-      ${brief ? lastBriefHTML : ""}
-      ${toolbarHTML(entry)}
+      ${brief ? requirementsHTML(brief) + stepTabsHTML(entry) + stepPanelHTML(entry, brief) : ""}
+      ${toolbarHTML(entry, brief)}
       <div class="cnv-canvas-wrap">${designSVG(entry.design,
-        { brief, entry, inspector: inspectorOn, studio: isStudio, interactive: true })}</div>
-      <div class="cnv-readout-slot">${isStudio
-        ? studioReadoutHTML(entry)
-        : predictionHTML(entry, brief)}</div>
+        { brief, entry, studio: isStudio, interactive: true,
+          paintHex: paintHexFor(entry, brief) })}</div>
+      ${isStudio ? `<div class="cnv-readout-slot">${studioReadoutHTML(entry)}</div>` : ""}
       <div class="cnv-room-slot">${lastRoomHTML}</div>
       <div class="btn-row cnv-actions">
-        ${brief ? `<button type="button" class="btn coral" data-cact="inspector" data-testid="inspector-btn">🦉 Ask the inspector</button>` : ""}
         ${isStudio ? `<button type="button" class="btn coral" data-cact="save-design" data-testid="save-design">💾 Save to gallery</button>` : ""}
-        ${brief && entry.completed ? `<button type="button" class="btn coral" data-cact="replay" data-testid="replay-contract">🔁 New client brief</button>` : ""}
-        ${brief && !entry.completed ? `<button type="button" class="btn ghost" data-cact="replay">🔁 Different numbers</button>` : ""}
+        ${brief && entry.step < 5 ? `<button type="button" class="btn ghost" data-cact="replay">🔁 New client</button>` : ""}
       </div>
       ${isStudio ? galleryHTML() : ""}
     </section>`;
@@ -2428,18 +2688,14 @@ const BuilderGame = (() => {
     const cards = CANVAS_CONTRACTS.map((def) => {
       const entry = ensureContract(def.id);
       const brief = briefForContract(def.id, entry.seed);
-      const check = checkDesign(entry.design, brief);
-      const doneCount = check.constraints.filter((c) => c.status === "done").length;
       return `<button type="button" class="level-card bld-job-card ${entry.completed ? "done" : ""}"
           data-cact="open-contract" data-contract="${def.id}" data-testid="contract-${def.id}">
         <span class="icon">${def.icon}</span>
         <h2>${def.title}</h2>
-        <p>${esc(def.client)}</p>
-        <p><strong>${entry.completed
-          ? `Brief complete ${"⭐".repeat(entry.bestStars || 1)} — redraw or take a new brief`
-          : entry.design.outline
-            ? `Keep designing: ${doneCount} of ${check.constraints.length} brief items done`
-            : "Open the blueprint ➜"}</strong></p>
+        <p>${esc(def.clientName)} wants a ${brief.totalSqFt.toLocaleString("en-US")} sq ft house.</p>
+        <p><strong>${entry.bestScore
+          ? `Best inspector score: ${entry.bestScore} / 100 ${"⭐".repeat(entry.bestStars)}`
+          : entry.agreed ? "Keep building ➜" : "Meet the client ➜"}</strong></p>
         ${designThumb(entry.design)}
       </button>`;
     }).join("");
@@ -2471,14 +2727,28 @@ const BuilderGame = (() => {
     </section>`;
   }
 
-  function canvasNavigate(job) {
-    if (ctx && ctx.navigate) ctx.navigate({ view: "builder", job });
-    else {
+  function canvasNavigate(job, step, replace) {
+    if (ctx && ctx.navigate) {
+      ctx.navigate({ view: "builder", job, step: step || 1 },
+        replace ? { replace: true } : {});
+    } else {
       screen = job === "" ? "canvas-home" : job === "training" ? "training"
         : BUILDER_JOBS.some((j) => j.id === job) ? "job" : job;
       if (screen === "job") currentJobId = job;
+      const entry = canvasEntry();
+      if (entry && step) entry.step = step;
       rerender();
     }
+  }
+  function gotoStep(entry, step) {
+    entry.step = Math.max(1, Math.min(5, step));
+    canvasTool = toolForStep(entry, currentBrief());
+    selectedRoomKey = null;
+    saveCanvas();
+    // One history entry per contract; the step replaces in the URL so
+    // Back leaves the contract instead of stepping through the wizard.
+    canvasNavigate(screen, entry.step, true);
+    rerender();
   }
   function onCanvasClick(e) {
     const el = e.target.closest("[data-cact]");
@@ -2493,7 +2763,6 @@ const BuilderGame = (() => {
     if (!entry) return;
     const brief = currentBrief();
     if (act === "tool") { canvasTool = el.dataset.tool; rerender(); return; }
-    if (act === "array-hint") { arrayHintOn = !arrayHintOn; rerender(); return; }
     if (act === "undo" || act === "redo") {
       const from = act === "undo" ? entry.undo : entry.redo;
       const to = act === "undo" ? entry.redo : entry.undo;
@@ -2514,7 +2783,6 @@ const BuilderGame = (() => {
       const doIt = () => {
         mutateCanvas((d) => { d.outline = null; d.walls = []; d.doors = []; d.labelAnchors = []; });
         selectedRoomKey = null;
-        inspectorOn = false; inspectorMsg = "";
       };
       if (ctx && ctx.confirmDialog) {
         ctx.confirmDialog({ title: "Clear the whole design?",
@@ -2522,17 +2790,6 @@ const BuilderGame = (() => {
           confirmLabel: "Clear all", cancelLabel: "Keep designing" })
           .then((ok) => { if (ok) doIt(); });
       } else doIt();
-      return;
-    }
-    if (act === "nudge") {
-      const dim = el.dataset.dim, delta = +el.dataset.delta;
-      mutateCanvas((d) => {
-        if (!d.outline) d.outline = { x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY, w: 4, h: 3 };
-        d.outline[dim] = Math.max(1, Math.min(dim === "w" ? 12 : 8, d.outline[dim] + delta));
-        d.walls = d.walls.filter((s) =>
-          s.x1 >= d.outline.x && s.x2 <= d.outline.x + d.outline.w &&
-          s.y1 >= d.outline.y && s.y2 <= d.outline.y + d.outline.h);
-      });
       return;
     }
     if (act === "label-room") {
@@ -2547,53 +2804,44 @@ const BuilderGame = (() => {
       });
       return;
     }
-    if (act === "declare") {
-      const rooms = roomsForDesign(entry.design);
-      const room = rooms.find((r) => r.key === selectedRoomKey);
-      if (!room || !brief) return;
-      const [n, dn] = el.dataset.frac.split("/").map(Number);
-      const actual = roomFraction(room, designArea(entry.design));
-      const correct = fracEq([n, dn], actual);
-      entry.declared = entry.declared || {};
-      if (correct) {
-        entry.declared[room.key] = true;
-        entry.declaredCorrect = true;
-        entry.feedback = `✓ Yes — ${room.label || "that room"} is ${fracText(actual)} of the house (${room.area} of ${designArea(entry.design)} squares).`;
-        if (ctx && ctx.soundGood) ctx.soundGood();
-      } else {
-        entry.feedback = `Not ${n}/${dn}. Count its squares, then compare with the whole house.`;
-        if (ctx && ctx.soundTry) ctx.soundTry();
-      }
-      logCanvas({ contract: screen, benchmark: "MA.3.FR.1.1",
-        kind: "declare-fraction", correct });
-      afterCanvasChange();
+    if (act === "agree") {
+      entry.agreed = true;
+      entry.step = 1;
+      canvasTool = "outline";
+      entry.feedback = "";
+      saveCanvas();
+      canvasNavigate(screen, 1, true);
       rerender(); return;
     }
-    if (act === "inspector") {
-      inspectorOn = true;
-      entry.checks = (entry.checks || 0) + 1;
-      const check = checkDesign(entry.design, brief);
-      const advice = fractionImpossibleAdvice(entry.design, brief);
-      const firstBad = check.constraints.find((c) => c.status !== "done" &&
-        !(c.id === "area" && !entry.revealed));
-      inspectorMsg = check.complete
-        ? "Every brief item checks out. Beautiful design!"
-        : advice || (firstBad ? firstBad.detail : "Predict the area first, then I can check it.");
-      logCanvas({ contract: screen, benchmark: "inspector-check",
-        kind: "inspector", complete: check.complete });
-      if (ctx && ctx.soundGood && check.complete) ctx.soundGood();
+    if (act === "step") { gotoStep(entry, +el.dataset.step); return; }
+    if (act === "next-step") { gotoStep(entry, entry.step + 1); return; }
+    if (act === "paint-color") {
+      entry.paint.colorName = el.dataset.color;
       saveCanvas();
       rerender(); return;
     }
+    if (act === "call-inspector") {
+      entry.inspector = { started: true, finished: false, idx: 0,
+        questions: inspectorQuestions(entry.design, brief, entry.plan, entry.paint),
+        attempts: {}, answers: {}, pushback: "", score: null };
+      entry.checks = (entry.checks || 0) + 1;
+      entry.feedback = "";
+      saveCanvas();
+      rerender(); return;
+    }
+    if (act === "back-to-drawing") {
+      entry.inspector = null;
+      gotoStep(entry, 1);
+      return;
+    }
     if (act === "replay") {
       const doIt = () => {
-        entry.seed = (entry.seed || 0) + 1;
-        entry.design = emptyDesign();
-        entry.undo = []; entry.redo = [];
-        entry.predicted = null; entry.revealed = false;
-        entry.declared = {}; entry.declaredCorrect = false;
-        entry.completed = false; entry.feedback = "";
-        selectedRoomKey = null; inspectorOn = false; inspectorMsg = "";
+        const nextSeed = (entry.seed || 0) + 1;
+        const bestStars = entry.bestStars, bestScore = entry.bestScore;
+        Object.assign(entry, defaultContractEntry());
+        entry.seed = nextSeed;
+        entry.bestStars = bestStars; entry.bestScore = bestScore;
+        selectedRoomKey = null;
         canvasTool = "outline";
         saveCanvas();
         rerender();
@@ -2638,32 +2886,75 @@ const BuilderGame = (() => {
     e.preventDefault();
     const entry = canvasEntry();
     if (!entry) return;
-    if (form.dataset.predictForm !== undefined && form.hasAttribute("data-predict-form")) {
-      const input = form.querySelector("#cnv-predict");
-      const value = Number(input && input.value);
-      const area = designArea(entry.design);
-      const correct = value === area;
-      entry.predicted = { value, correctFirst: correct };
-      entry.revealed = true;
-      const brief = currentBrief();
-      entry.feedback = correct
-        ? `🎯 Exactly! ${entry.design.outline.w} × ${entry.design.outline.h} = ${area} squares${brief && brief.unit === "sqft" ? ` = ${(area * 25).toLocaleString("en-US")} sq ft` : ""}.`
-        : `You predicted ${value}. Count the rows: ${entry.design.outline.h} rows of ${entry.design.outline.w} = ${area} squares${brief && brief.unit === "sqft" ? ` = ${(area * 25).toLocaleString("en-US")} sq ft` : ""} — ${Math.abs(value - area)} ${value > area ? "too many" : "too few"}. Now the area readout is yours.`;
-      logCanvas({ contract: screen, benchmark: "MA.3.GR.2.2",
-        kind: "predict-area", correctFirst: correct, correct });
-      if (ctx && correct && ctx.soundGood) ctx.soundGood();
-      afterCanvasChange();
+    const brief = currentBrief();
+    const num = (sel) => {
+      const v = Number(form.querySelector(sel).value);
+      return Number.isFinite(v) ? Math.round(v) : null;
+    };
+    if (form.hasAttribute("data-plan-form")) {
+      entry.plan = { squareSqFt: num("#cnv-plan-square"),
+        totalSquares: num("#cnv-plan-total") };
+      entry.feedback = "";
+      logCanvas({ contract: screen, benchmark: "MA.3.GR.2.2", kind: "plan-squares" });
+      saveCanvas();
       rerender(); return;
     }
-    if (form.hasAttribute("data-dims-form")) {
-      const w = Math.max(1, Math.min(12, Math.round(Number(form.querySelector("#cnv-w").value) || 1)));
-      const h = Math.max(1, Math.min(8, Math.round(Number(form.querySelector("#cnv-h").value) || 1)));
-      mutateCanvas((d) => {
-        d.outline = { x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY, w, h };
-        d.walls = d.walls.filter((s) =>
-          s.x1 >= d.outline.x && s.x2 <= d.outline.x + w &&
-          s.y1 >= d.outline.y && s.y2 <= d.outline.y + h);
+    if (form.hasAttribute("data-paint-form")) {
+      entry.paint.perimeterFt = num("#cnv-paint-perim");
+      entry.paint.cans = num("#cnv-paint-cans");
+      if (!entry.paint.colorName) {
+        entry.feedback = "Pick a paint color first.";
+        rerender(); return;
+      }
+      entry.paint.done = true;
+      entry.feedback = "";
+      logCanvas({ contract: screen, benchmark: "MA.3.GR.2.4", kind: "paint" });
+      saveCanvas();
+      rerender(); return;
+    }
+    if (form.hasAttribute("data-inspector-form") && entry.inspector) {
+      const insp = entry.inspector;
+      const q = insp.questions[insp.idx];
+      const values = {};
+      q.fields.forEach((f) => {
+        const input = form.querySelector(`[data-field="${f.key}"]`);
+        values[f.key] = input ? Number(input.value) : NaN;
       });
+      const attempts = (insp.attempts[q.id] || 0) + 1;
+      insp.attempts[q.id] = attempts;
+      const correct = checkInspectorAnswer(q, values);
+      logCanvas({ contract: screen, benchmark: q.benchmark,
+        kind: "inspector-answer", question: q.id, correct, attempts });
+      if (!correct && attempts < 2) {
+        insp.pushback = `Hmm, that does not match the drawing. ${q.pushback}`;
+        if (ctx && ctx.soundTry) ctx.soundTry();
+        saveCanvas();
+        rerender(); return;
+      }
+      insp.answers[q.id] = { correct, attempts };
+      insp.pushback = "";
+      insp.idx++;
+      if (correct && ctx && ctx.soundGood) ctx.soundGood();
+      if (insp.idx >= insp.questions.length) {
+        const proof = insp.questions.map((qq) => insp.answers[qq.id] ||
+          { correct: false, attempts: 2 });
+        const score = scoreDesign(entry.design, brief, entry.plan,
+          entry.paint, proof);
+        insp.finished = true;
+        insp.score = score;
+        entry.completed = score.compliant;
+        if (score.points > entry.bestScore) entry.bestScore = score.points;
+        if (score.stars > entry.bestStars) {
+          const diff = score.stars - entry.bestStars;
+          entry.bestStars = score.stars;
+          if (ctx && ctx.awardStars) ctx.awardStars(diff);
+        }
+        logCanvas({ contract: screen, benchmark: "inspector-score",
+          points: score.points, stars: score.stars, compliant: score.compliant });
+        if (score.compliant && ctx && ctx.confetti) ctx.confetti(90);
+      }
+      saveCanvas();
+      rerender(); return;
     }
   }
   function pointerGrid(e) {
@@ -2709,8 +3000,8 @@ const BuilderGame = (() => {
   }
   function applyOutlineDrag(p) {
     const entry = canvasEntry();
-    const w = Math.max(1, Math.min(12, Math.round(p.gx - CANVAS_PLOT.anchorX)));
-    const h = Math.max(1, Math.min(8, Math.round(p.gy - CANVAS_PLOT.anchorY)));
+    const w = Math.max(1, Math.min(16, Math.round(p.gx - CANVAS_PLOT.anchorX)));
+    const h = Math.max(1, Math.min(9, Math.round(p.gy - CANVAS_PLOT.anchorY)));
     const d = entry.design;
     if (!d.outline || d.outline.w !== w || d.outline.h !== h) {
       d.outline = { x: CANVAS_PLOT.anchorX, y: CANVAS_PLOT.anchorY, w, h };
@@ -2824,19 +3115,25 @@ const BuilderGame = (() => {
     }
   }
 
-  function render(el, context, jobId) {
+  function render(el, context, jobId, step) {
     container = el;
     ctx = context || {};
     load(); loadCanvas();
-    inspectorOn = false; inspectorMsg = ""; wallPreview = null; drag = null;
+    wallPreview = null; drag = null;
     if (jobId && jobDef(jobId) && isUnlocked(jobId)) {
       screen = "job"; currentJobId = jobId;
     } else if (jobId === "training") {
       screen = "training"; currentJobId = null;
-    } else if (jobId === "contract1" || jobId === "contract2" || jobId === "studio") {
+    } else if (CONTRACT_IDS.includes(jobId) || jobId === "studio") {
       screen = jobId; currentJobId = null;
       const entry = canvasEntry();
-      canvasTool = entry && entry.design.outline ? "wall" : "outline";
+      if (entry && CONTRACT_IDS.includes(jobId) && step) {
+        entry.step = Math.max(1, Math.min(5, Math.round(step) || 1));
+        saveCanvas();
+      }
+      canvasTool = entry && CONTRACT_IDS.includes(jobId)
+        ? toolForStep(entry, currentBrief())
+        : entry && entry.design.outline ? "wall" : "outline";
       selectedRoomKey = null;
     } else {
       screen = "canvas-home"; currentJobId = null;
@@ -2870,9 +3167,11 @@ const Builder = { BUILDER_JOBS, BUILDER_PHASES, FAST_DENOMS: BUILDER_FAST_DENOMS
   fracText, fractionWordForm, bestCost, generateJob, cartTotals,
   makeReceipt, estimateOptions, starsForJob, worstCaseSpend,
   carefulSpend, newBuilderState, validateBuilderState, BuilderGame,
-  CANVAS_PLOT, CANVAS_CONTRACTS, CANVAS_ROOM_LABELS, emptyDesign, cloneDesign,
+  CANVAS_PLOT, CANVAS_CONTRACTS, CANVAS_ROOM_LABELS, CANVAS_PAINTS,
+  emptyDesign, cloneDesign, defaultContractEntry,
   normalizeDesign, designArea, designPerimeter, wallEdgeSet, roomsForDesign,
   roomFraction, briefForContract, canPartition, validateBrief, checkDesign,
-  fractionImpossibleAdvice, newCanvasState, validateCanvasState };
+  fractionImpossibleAdvice, inspectorQuestions, checkInspectorAnswer,
+  scoreDesign, newCanvasState, validateCanvasState };
 if (typeof module !== "undefined" && module.exports) module.exports = Builder;
 if (typeof window !== "undefined") window.Builder = Builder;

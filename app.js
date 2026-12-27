@@ -3267,11 +3267,12 @@ const ROUTE_PARAMS = {
   benchmark: { name: "benchmark", defaultValue: "" },
   q: { name: "q", defaultValue: 1 },
   job: { name: "job", defaultValue: "" },
+  step: { name: "step", defaultValue: 1 },
 };
 const ROUTE_VIEWS = new Set(["start", "math", "reading", "lesson",
   "reading-lesson", "movies", "movie", "exam", "results", "builder"]);
 let currentRoute = { view: "start", subject: "", lesson: 1, movie: "",
-  mode: "", benchmark: "", q: 1, job: "" };
+  mode: "", benchmark: "", q: 1, job: "", step: 1 };
 let currentView = "start";
 let historyIndex = 0;
 let useHashFallback = false; // file:// in some browsers rejects pushState
@@ -3288,7 +3289,7 @@ function normalizeRoute(input = {}) {
     return Number.isFinite(n) && n >= 1 ? Math.min(n, 999) : 1;
   };
   const route = { view, subject: "", lesson: 1, movie: "", mode: "",
-    benchmark: "", q: 1, job: "" };
+    benchmark: "", q: 1, job: "", step: 1 };
   if (view === "lesson" || view === "reading-lesson") {
     route.lesson = positiveInt(input.lesson);
   } else if (view === "movies") {
@@ -3305,8 +3306,11 @@ function normalizeRoute(input = {}) {
     }
   } else if (view === "builder") {
     route.job = ["foundation", "wall", "fence", "training",
-      "contract1", "contract2", "studio"].includes(input.job)
+      "contract1", "contract2", "contract3", "contract4", "studio"].includes(input.job)
       ? input.job : "";
+    if (route.job.startsWith("contract")) {
+      route.step = Math.max(1, Math.min(5, positiveInt(input.step)));
+    }
   } else if (view === "results") {
     route.mode = String(input.mode || "").slice(0, 40);
     route.benchmark = String(input.benchmark || "").slice(0, 40);
@@ -3331,6 +3335,7 @@ function routeSearch(route) {
     [ROUTE_PARAMS.benchmark, r.benchmark],
     [ROUTE_PARAMS.q, r.q],
     [ROUTE_PARAMS.job, r.job],
+    [ROUTE_PARAMS.step, r.step],
   ]);
 }
 function urlForRoute(route) {
@@ -3407,7 +3412,7 @@ function renderRoute(route, opts = {}) {
         else showMovie(movie.id, { fromRouter: true });
         break;
       }
-      case "builder": showBuilder(r.job, { fromRouter: true }); break;
+      case "builder": showBuilder(r.job, { fromRouter: true }, r.step); break;
       case "exam": enterExamRoute(r, opts); break;
       case "results": enterResultsRoute(r, opts); break;
       default: showStart({ fromRouter: true });
@@ -4759,15 +4764,15 @@ function builderSectionHTML() {
   try { return BuilderData.BuilderGame.mapCardHTML(); }
   catch { return ""; }
 }
-function showBuilder(job = "", opts = {}) {
-  if (!opts.fromRouter) { navigateTo({ view: "builder", job }, opts); return; }
+function showBuilder(job = "", opts = {}, step = 1) {
+  if (!opts.fromRouter) { navigateTo({ view: "builder", job, step }, opts); return; }
   if (!BuilderData || !BuilderData.BuilderGame) {
     redirectRoute({ view: "math" }, opts); return;
   }
   BuilderData.BuilderGame.render(app, {
-    navigate: (route) => navigateTo(route),
+    navigate: (route, navOpts) => navigateTo(route, navOpts || {}),
     awardStars, confetti, soundGood, soundTry, escapeHTML, confirmDialog,
-  }, job);
+  }, job, step);
   scrollTop();
 }
 

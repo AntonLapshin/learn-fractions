@@ -113,18 +113,25 @@ player, badges and deploy checks all read from that catalog.
 ## 🏠 Build-a-House (Math game)
 
 The Math map also has **🏠 Build-a-House**: a building game where the math
-*is* the building. Since patch #24 the home screen is a **design studio**:
-a blueprint canvas (1 square = 5 ft × 5 ft) where client briefs are
-designed freely — drag the outline from the anchor point with live
-dimensions, predict the area before the readout is revealed, split rooms
-by drawing wall segments to exact fractions of the house (1/2 + 1/4 + 1/4;
-2/4 + 1/4 + 1/8 + 1/8 for the 1,000 sq ft family house), name rooms,
-declare their fractions, place doors, and ask the inspector, who checks
-the brief with overlays and exact numbers. Undo/redo, clear rooms/all,
-autosave and deep links (`?view=builder&job=contract2`) throughout, plus
-a free **Studio** mode with a saved-design gallery. Mistakes are
-information, not red X's: wrong sizes show the difference, and the
-inspector explains when a fraction cannot land on grid lines.
+*is* the building. The home screen is a **design studio** with four client
+contracts — Tiny Cabin (~600 sq ft), Family House (1,000 sq ft), Big House
+(~1,500 sq ft, 5 rooms) and Grand House (2,000 sq ft, 6 rooms). An animal
+client states what they want (square feet, room fractions, paint color);
+after **Agree**, the builder works through steps with no derived answers
+shown anywhere: **plan the squares** (figure out what one 5 ft × 5 ft grid
+square is, then how many squares the house needs — the plan is the
+builder's own number, editable anytime), draw the outline on the blueprint
+canvas, split and name rooms by drawing walls, place doors, then **paint**:
+work out the outside-wall length and how many cans to buy (one can covers
+50 ft, no part-cans). Only at the end does the **inspector** appear,
+asking Socratic proof questions generated from the actual drawing —
+including a skeptical "I don't think the living room is 1/2, prove it" —
+then scoring the design out of 100 with stars. Failures are named only in
+the verdict; back-to-drawing and re-inspection keep the best score. Undo/
+redo, clear rooms/all, autosave and deep links
+(`?view=builder&job=contract4&step=4`) throughout, plus a free **Studio**
+mode (live measurements, saved-design gallery). Game data never feeds the
+FAST score estimate.
 
 The guided **Training Jobs** (patch #23) remain as secondary practice.
 Each job runs 📋 Plan → 🛒 Buy → 🔨 Build → 🔍 Inspect → ⭐ Done, the

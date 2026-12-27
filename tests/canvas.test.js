@@ -42,7 +42,7 @@ test("canvas kernel: rooms, T-junctions, partial walls, labels, doors", () => {
 });
 
 test("canvas briefs: satisfiable across seeds, FAST denominators", () => {
-  for (const id of ["contract1", "contract2"]) {
+  for (const id of ["contract1", "contract2", "contract3", "contract4"]) {
     for (let seed = 0; seed < 40; seed++) {
       const brief = B.briefForContract(id, seed);
       assert.ok(B.validateBrief(brief), `${id} seed ${seed} satisfiable`);
@@ -60,7 +60,20 @@ test("canvas briefs: satisfiable across seeds, FAST denominators", () => {
   assert.deepEqual(c2.rooms.map((r) => r.squares), [20, 10, 5, 5]);
   const c1 = B.briefForContract("contract1", 0);
   assert.equal(c1.totalSquares, 24);
+  assert.equal(c1.totalSqFt, 600);
   assert.deepEqual(c1.rooms.map((r) => r.squares), [12, 6, 6]);
+  assert.ok(c1.rooms.some((r) => r.label === "Bathroom"));
+  const c4 = B.briefForContract("contract4", 0);
+  assert.equal(c4.totalSqFt, 2000, "grand house reaches 2,000 sq ft");
+  assert.equal(c4.rooms.length, 6);
+  for (const id of ["contract1", "contract2", "contract3", "contract4"]) {
+    for (let seed = 0; seed < 10; seed++) {
+      const b = B.briefForContract(id, seed);
+      assert.ok(b.rooms.some((r) => r.label === "Bathroom"), `${id} has a bathroom`);
+      assert.ok(b.paint && b.paint.coverageFt === 50, `${id} has a paint wish`);
+      assert.equal(b.doorsEachRoom, true);
+    }
+  }
 });
 
 test("canvas checker: complete designs pass, negative scenarios explain", () => {
@@ -73,7 +86,9 @@ test("canvas checker: complete designs pass, negative scenarios explain", () => 
     [{ x1: 6, y1: 1, x2: 6, y2: 5 }, { x1: 6, y1: 3, x2: 11, y2: 3 },
      { x1: 6, y1: 4, x2: 11, y2: 4 }],
     [{ x: 1, y: 1, label: "Living" }, { x: 6, y: 1, label: "Kitchen" },
-     { x: 6, y: 3, label: "Bedroom" }, { x: 6, y: 4, label: "Bedroom" }]);
+     { x: 6, y: 3, label: "Bedroom" }, { x: 6, y: 4, label: "Bathroom" }],
+    [{ x: 6, y: 1, orient: "v" }, { x: 6, y: 3, orient: "v" },
+     { x: 6, y: 4, orient: "v" }, { x: 1, y: 2, orient: "v" }]);
   const check = B.checkDesign(good, brief2);
   assert.ok(check.complete, JSON.stringify(check.constraints, null, 1));
   assert.ok(check.constraints[1].detail.includes("same as 1/2"),
@@ -111,7 +126,7 @@ test("canvas checker: complete designs pass, negative scenarios explain", () => 
 
 test("canvas state: validation, gallery, undo shape, no leaks", () => {
   const fresh = B.newCanvasState();
-  assert.equal(fresh.v, 2);
+  assert.equal(fresh.v, 3);
   const rt = B.validateCanvasState(JSON.parse(JSON.stringify({
     ...fresh,
     contracts: { contract1: { seed: 2, design: design(6, 4),
@@ -123,16 +138,30 @@ test("canvas state: validation, gallery, undo shape, no leaks", () => {
   assert.equal(rt.gallery[0].design.outline.h, 5);
   assert.equal(B.validateCanvasState(null), null);
   assert.equal(B.validateCanvasState({ v: 1 }), null);
-  const repaired = B.validateCanvasState({ v: 2, gallery: "no", log: 5 });
+  // v2 saves migrate: design/stars preserved, client already met.
+  const migrated = B.validateCanvasState({ v: 2,
+    contracts: { contract1: { seed: 1, design: design(6, 4), bestStars: 2,
+      predicted: { value: 24 }, revealed: true } },
+    gallery: [{ id: 3, name: "Old", design: design(8, 5) }], log: [] });
+  assert.equal(migrated.v, 3);
+  assert.equal(migrated.contracts.contract1.agreed, true);
+  assert.equal(migrated.contracts.contract1.bestStars, 2);
+  assert.equal(migrated.contracts.contract1.design.outline.w, 6);
+  assert.equal(migrated.contracts.contract1.predicted, undefined);
+  assert.equal(migrated.gallery[0].name, "Old");
+  const repaired = B.validateCanvasState({ v: 3, gallery: "no", log: 5 });
   assert.deepEqual(repaired.gallery, []);
   assert.deepEqual(repaired.log, []);
 
   const src = fs.readFileSync(path.join(__dirname, "..", "builder.js"), "utf8");
   assert.ok(!/\bEmma\b/.test(src), "no child's name");
-  assert.ok(src.includes("builder.v2"), "canvas state key");
-  assert.ok(src.includes("data-predict-form"), "prediction gate present");
+  assert.ok(src.includes("builder.v3"), "canvas state key v3");
+  assert.ok(src.includes("builder.v2"), "v2 migration fallback present");
+  assert.ok(!src.includes("data-predict-form"), "old prediction gate removed");
+  assert.ok(!src.includes("data-dims-form"), "typed size section removed");
+  assert.ok(!src.includes("Set size"), "typed size section removed");
   const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
-  for (const job of ["contract1", "contract2", "studio", "training"]) {
+  for (const job of ["contract1", "contract2", "contract3", "contract4", "studio", "training"]) {
     assert.ok(app.includes(`"${job}"`), `router allows ${job}`);
   }
 });
@@ -156,4 +185,102 @@ test("canvas drag rendering does not flicker (patch #25 regression)", () => {
   const outline = src.slice(src.indexOf("function applyOutlineDrag"),
     src.indexOf("function onPointerMove"));
   assert.ok(!outline.includes("rerender()"), "outline drag mutates only");
+});
+
+test("inspector questions come from the actual design, skeptic included", () => {
+  const brief = B.briefForContract("contract2", 0); // 1000 sq ft, 20/10/5/5
+  const good = design(10, 4,
+    [{ x: 6, y: 1, x2: 6, y2: 5, x1: 6, y1: 1 },
+     { x1: 6, y1: 3, x2: 11, y2: 3 }, { x1: 6, y1: 4, x2: 11, y2: 4 }],
+    [{ x: 1, y: 1, label: "Living" }, { x: 6, y: 1, label: "Kitchen" },
+     { x: 6, y: 3, label: "Bedroom" }, { x: 6, y: 4, label: "Bathroom" }],
+    [{ x: 6, y: 1, orient: "v" }, { x: 6, y: 3, orient: "v" },
+     { x: 6, y: 4, orient: "v" }, { x: 1, y: 2, orient: "v" }]);
+  const qs = B.inspectorQuestions(good, brief,
+    { squareSqFt: 25, totalSquares: 40 },
+    { colorName: brief.paint.name, perimeterFt: 140, cans: 3, done: true });
+  assert.equal(qs.length, 6);
+  const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
+  assert.match(byId["total-squares"].prompt, /planned 40 squares/);
+  assert.equal(byId["total-squares"].fields[0].expected, 40);
+  assert.ok(B.checkInspectorAnswer(byId["prove-outline"], { length: 4, width: 10 }),
+    "swapped outline sides accepted");
+  assert.equal(byId["bathroom-squares"].fields[0].expected, 5);
+  // Skeptical challenge exists even though the living room really is 2/4.
+  assert.match(byId["skeptical-fraction"].prompt, /don't think the living is 2\/4/);
+  assert.deepEqual(byId["skeptical-fraction"].fields.map((f) => f.expected), [20, 40]);
+  assert.ok(B.checkInspectorAnswer(byId["skeptical-fraction"], { room: 20, whole: 40 }));
+  assert.ok(!B.checkInspectorAnswer(byId["skeptical-fraction"], { room: 10, whole: 40 }));
+  // Perimeter 2*(10+4)*5 = 140 ft; cans ceil(140/50) = 3.
+  assert.deepEqual(byId["perimeter-feet"].fields.map((f) => f.expected), [50, 20, 140]);
+  assert.equal(byId["paint-cans"].fields[0].expected, 3);
+
+  // Wrong-size house from a wrong plan: questions track the drawing.
+  const small = design(6, 4, [], [{ x: 1, y: 1, label: "Living" }]);
+  const qs2 = B.inspectorQuestions(small, brief,
+    { squareSqFt: 20, totalSquares: 24 }, null);
+  assert.equal(qs2[0].fields[0].expected, 24, "actual drawn squares");
+  assert.equal(qs2.find((q) => q.id === "bathroom-squares").fields[0].expected, 0,
+    "no bathroom drawn");
+});
+
+test("inspector score: compliant, wrong plan, missing door, paint", () => {
+  const brief = B.briefForContract("contract2", 0);
+  const walls = [{ x1: 6, y1: 1, x2: 6, y2: 5 },
+    { x1: 6, y1: 3, x2: 11, y2: 3 }, { x1: 6, y1: 4, x2: 11, y2: 4 }];
+  const labels = [{ x: 1, y: 1, label: "Living" }, { x: 6, y: 1, label: "Kitchen" },
+    { x: 6, y: 3, label: "Bedroom" }, { x: 6, y: 4, label: "Bathroom" }];
+  const doors = [{ x: 6, y: 1, orient: "v" }, { x: 6, y: 3, orient: "v" },
+    { x: 6, y: 4, orient: "v" }, { x: 1, y: 2, orient: "v" }];
+  const good = design(10, 4, walls, labels, doors);
+  const plan = { squareSqFt: 25, totalSquares: 40 };
+  const paint = { colorName: brief.paint.name, perimeterFt: 140, cans: 3, done: true };
+  const proof = Array.from({ length: 6 }, () => ({ correct: true, attempts: 1 }));
+  const perfect = B.scoreDesign(good, brief, plan, paint, proof);
+  assert.equal(perfect.points, 100);
+  assert.equal(perfect.stars, 3);
+  assert.ok(perfect.compliant);
+  assert.deepEqual(perfect.failures, []);
+
+  const wrongPlan = B.scoreDesign(design(6, 4), brief,
+    { squareSqFt: 20, totalSquares: 24 }, paint, proof);
+  assert.ok(!wrongPlan.compliant);
+  assert.ok(wrongPlan.failures.some((f) => /25 sq ft/.test(f)));
+  assert.ok(wrongPlan.failures.some((f) => /needs 40 squares/.test(f)));
+  assert.ok(wrongPlan.points < 50);
+
+  const noDoors = B.scoreDesign(design(10, 4, walls, labels, []),
+    brief, plan, paint, proof);
+  assert.ok(!noDoors.compliant);
+  assert.equal(noDoors.points, 90);
+
+  const shortPaint = B.scoreDesign(good, brief, plan,
+    { ...paint, cans: 2 }, proof);
+  assert.ok(!shortPaint.compliant);
+  assert.ok(shortPaint.failures.some((f) => /will not cover/.test(f)));
+  const extraPaint = B.scoreDesign(good, brief, plan,
+    { ...paint, cans: 5 }, proof);
+  assert.ok(extraPaint.compliant, "extra cans still compliant");
+  assert.ok(extraPaint.points < 100, "but exact-cans points lost");
+  const wrongColor = B.scoreDesign(good, brief, plan,
+    { ...paint, colorName: "Brick Red" === brief.paint.name ? "Sky Blue" : "Brick Red" }, proof);
+  assert.ok(!wrongColor.compliant);
+});
+
+test("no derived hints in contract UI source (patch #26 audit)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "builder.js"), "utf8");
+  // The old hint surfaces are gone.
+  for (const gone of ["data-testid=\"inspector-btn\"", "Array hint", "Declare its fraction",
+      "cnv-brief-item", "fractionImpossibleAdvice(entry",
+      "predict the area", "Area readout"]) {
+    assert.ok(!src.includes(gone), `hint surface removed: ${gone}`);
+  }
+  // Scale note states 5 ft x 5 ft; the 25 only appears for studio.
+  assert.ok(src.includes('1 square = 5 ft × 5 ft${opts.studio ? " = 25 sq ft" : ""}'));
+  // Requirements state sq ft and fractions, never derived squares.
+  const req = src.slice(src.indexOf("function requirementsHTML"),
+    src.indexOf("function animalSVG"));
+  assert.ok(req.includes("totalSqFt"));
+  assert.ok(!req.includes("totalSquares"), "no derived squares in requirements");
+  assert.ok(!req.includes("perimeter"), "no perimeter in requirements");
 });
