@@ -203,8 +203,25 @@ test("inspector questions come from the actual design, skeptic included", () => 
   const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
   assert.match(byId["total-squares"].prompt, /planned 40 squares/);
   assert.equal(byId["total-squares"].fields[0].expected, 40);
-  assert.ok(B.checkInspectorAnswer(byId["prove-outline"], { length: 4, width: 10 }),
+  // Equation proof: length [op] width = answer (patch #27).
+  assert.equal(byId["prove-outline"].kind, "equation");
+  assert.ok(B.checkInspectorAnswer(byId["prove-outline"],
+    { length: 10, operator: "*", width: 4, answer: 40 }));
+  assert.ok(B.checkInspectorAnswer(byId["prove-outline"],
+    { length: 4, operator: "*", width: 10, answer: 40 }),
     "swapped outline sides accepted");
+  for (const op of ["+", "-", "/"]) {
+    assert.ok(!B.checkInspectorAnswer(byId["prove-outline"],
+      { length: 10, operator: op, width: 4, answer: 40 }),
+      `operator ${op} rejected`);
+  }
+  assert.ok(!B.checkInspectorAnswer(byId["prove-outline"],
+    { length: 10, operator: "*", width: 4, answer: 14 }), "wrong product");
+  assert.ok(!B.checkInspectorAnswer(byId["prove-outline"],
+    { length: 8, operator: "*", width: 5, answer: 40 }),
+    "right product, wrong sides");
+  assert.ok(!B.checkInspectorAnswer(byId["prove-outline"],
+    { length: 10, width: 4, answer: 40 }), "missing operator");
   assert.equal(byId["bathroom-squares"].fields[0].expected, 5);
   // Skeptical challenge exists even though the living room really is 2/4.
   assert.match(byId["skeptical-fraction"].prompt, /don't think the living is 2\/4/);
@@ -283,4 +300,93 @@ test("no derived hints in contract UI source (patch #26 audit)", () => {
   assert.ok(req.includes("totalSqFt"));
   assert.ok(!req.includes("totalSquares"), "no derived squares in requirements");
   assert.ok(!req.includes("perimeter"), "no perimeter in requirements");
+});
+
+test("patch #27: cans round up, step tools isolated, outline locks, labeling", () => {
+  // Anton's exact case: 180 ft of wall, 50 ft per can -> 4 cans.
+  assert.equal(B.cansNeeded(180, 50), 4);
+  assert.equal(B.cansNeeded(150, 50), 3);
+  assert.equal(B.cansNeeded(151, 50), 4);
+  assert.equal(B.cansNeeded(50, 50), 1);
+  assert.equal(B.cansNeeded(0, 50), 0);
+  // Inspector cans question for a 180 ft house (13x5 outline:
+  // perimeter 36 squares = 180 ft) expects 4 and accepts it.
+  const brief = B.briefForContract("contract2", 0);
+  const big = design(13, 5);
+  const qs = B.inspectorQuestions(big, brief,
+    { squareSqFt: 25, totalSquares: 65 }, null);
+  const cansQ = qs.find((q) => q.id === "paint-cans");
+  assert.equal(cansQ.fields[0].expected, 4);
+  assert.ok(B.checkInspectorAnswer(cansQ, { cans: 4 }), "4 cans accepted");
+  assert.ok(!B.checkInspectorAnswer(cansQ, { cans: 3 }), "3 cans under-buy");
+  // Scoring: paint entry perimeter 180 + 4 cans earns full paint points
+  // and no failure mentions 50 as the wall length.
+  const walls = [{ x1: 6, y1: 1, x2: 6, y2: 5 },
+    { x1: 6, y1: 3, x2: 11, y2: 3 }, { x1: 6, y1: 4, x2: 11, y2: 4 }];
+  const labels = [{ x: 1, y: 1, label: "Living" }, { x: 6, y: 1, label: "Kitchen" },
+    { x: 6, y: 3, label: "Bedroom" }, { x: 6, y: 4, label: "Bathroom" }];
+  const doors = [{ x: 6, y: 1, orient: "v" }, { x: 6, y: 3, orient: "v" },
+    { x: 6, y: 4, orient: "v" }, { x: 1, y: 2, orient: "v" }];
+  const good = design(10, 4, walls, labels, doors);
+  const plan = { squareSqFt: 25, totalSquares: 40 };
+  const proof = Array.from({ length: 6 }, () => ({ correct: true, attempts: 1 }));
+  // 10x4 -> perimeter 140 ft -> 3 cans. Under-buy flagged, exact passes.
+  const under = B.scoreDesign(good, brief, plan,
+    { colorName: brief.paint.name, perimeterFt: 140, cans: 2, done: true }, proof);
+  assert.ok(under.failures.some((f) => /will not cover 140 ft.*50 ft per can.*needs 3/.test(f)));
+  const exact = B.scoreDesign(good, brief, plan,
+    { colorName: brief.paint.name, perimeterFt: 140, cans: 3, done: true }, proof);
+  assert.equal(exact.points, 100);
+  assert.deepEqual(exact.failures, []);
+  // Wrong perimeter entry message names the entry, not the coverage.
+  const wrongPerim = B.scoreDesign(good, brief, plan,
+    { colorName: brief.paint.name, perimeterFt: 50, cans: 3, done: true }, proof);
+  assert.ok(wrongPerim.failures.some((f) =>
+    /add up to 140 ft — you wrote 50 ft for the walls/.test(f)));
+
+  // Step tool isolation matrix.
+  assert.deepEqual(B.STEP_TOOLS[1], ["outline"]);
+  assert.deepEqual(B.STEP_TOOLS[2], ["wall", "select", "erase"]);
+  assert.deepEqual(B.STEP_TOOLS[3], ["door", "erase"]);
+  assert.deepEqual(B.STEP_TOOLS[4], [], "paint step read-only");
+  assert.deepEqual(B.STEP_TOOLS[5], [], "inspector step read-only");
+  assert.ok(!B.toolAllowedOnStep(4, "door"));
+  assert.ok(!B.toolAllowedOnStep(5, "door"));
+  assert.ok(!B.toolAllowedOnStep(2, "outline"), "no resize in walls step");
+  assert.ok(!B.toolAllowedOnStep(3, "wall"));
+  assert.ok(B.toolAllowedOnStep(2, "select"), "labeling in walls step");
+  const src = fs.readFileSync(path.join(__dirname, "..", "builder.js"), "utf8");
+  const down = src.slice(src.indexOf("function onPointerDown"),
+    src.indexOf("function applyOutlineDrag"));
+  assert.ok(down.includes("toolAllowedOnStep(entry.step, canvasTool)"),
+    "pointer handler enforces step isolation");
+  assert.ok(down.includes("outlineLocked(d)"),
+    "pointer handler enforces outline lock");
+  assert.ok(src.includes('"none"'), "read-only steps get no tool");
+
+  // Outline lock transitions.
+  assert.equal(B.outlineLocked(design(10, 4)), false);
+  assert.equal(B.outlineLocked(design(10, 4, walls)), true);
+  assert.equal(B.outlineLocked(B.emptyDesign()), false);
+  const cleared = design(10, 4, walls, labels, doors);
+  cleared.walls = [];
+  assert.equal(B.outlineLocked(cleared), false, "clearing walls unlocks");
+
+  // Labeling by room key, incl. relabel.
+  const d = design(8, 5,
+    [{ x1: 5, y1: 1, x2: 5, y2: 6 }, { x1: 5, y1: 3, x2: 9, y2: 3 }]);
+  let rooms = B.roomsForDesign(d);
+  assert.equal(rooms.length, 3);
+  assert.ok(rooms.every((r) => !r.label));
+  for (const [room, label] of [[rooms[0], "Living"], [rooms[1], "Kitchen"],
+      [rooms[2], "Bathroom"]]) {
+    assert.ok(B.labelRoomInDesign(d, room.key, label));
+  }
+  rooms = B.roomsForDesign(d);
+  assert.deepEqual(rooms.map((r) => r.label).sort(),
+    ["Bathroom", "Kitchen", "Living"]);
+  assert.ok(B.labelRoomInDesign(d, rooms[0].key, "Bedroom"), "relabel");
+  assert.equal(B.roomsForDesign(d).filter((r) => r.label === "Bedroom").length, 1);
+  assert.equal(B.labelRoomInDesign(d, "99,99", "Living"), false);
+  assert.equal(B.labelRoomInDesign(d, rooms[0].key, "Dungeon"), false);
 });

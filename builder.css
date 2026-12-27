@@ -270,3 +270,23 @@
   .cnv-client-speech p { text-align:left; }
   .cnv-plan-form input { width:96px; }
 }
+
+/* Patch #27: equation proof, locked canvas, room naming */
+.cnv-equation { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.cnv-eq-num { display:grid; gap:4px; justify-items:center; font-size:.95rem; }
+.cnv-eq-num input { width:92px; margin:0; }
+.cnv-eq-ops { display:flex; gap:8px; }
+.cnv-eq-op { cursor:pointer; }
+.cnv-eq-op input { position:absolute; opacity:0; width:1px; height:1px; }
+.cnv-eq-op span { display:flex; align-items:center; justify-content:center; width:56px; height:56px; border:4px solid #e4defc; border-radius:16px; background:#fff; font-size:1.7rem; font-weight:900; color:var(--ink); }
+.cnv-eq-op input:checked + span { border-color:var(--grape); background:#f1edff; outline:3px solid rgba(124,92,255,.35); }
+.cnv-eq-op input:focus-visible + span { outline:3px solid var(--sun); }
+.cnv-eq-sign { font-size:1.9rem; font-weight:900; padding-bottom:10px; }
+.cnv-locked-note { font-weight:800; color:var(--ink-soft); margin:12px 0 4px; }
+.cnv-canvas-locked .cnv-svg { cursor:not-allowed; }
+.cnv-room-slot .cnv-room-panel { margin:10px 0 12px; }
+@media (max-width:560px) {
+  .cnv-eq-num input { width:76px; }
+  .cnv-eq-op span { width:48px; height:48px; }
+  .cnv-equation { gap:8px; }
+}

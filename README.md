@@ -121,11 +121,14 @@ after **Agree**, the builder works through steps with no derived answers
 shown anywhere: **plan the squares** (figure out what one 5 ft × 5 ft grid
 square is, then how many squares the house needs — the plan is the
 builder's own number, editable anytime), draw the outline on the blueprint
-canvas, split and name rooms by drawing walls, place doors, then **paint**:
+canvas (locked once walls stand), split rooms by drawing walls and tap a
+room to name it, place doors, then **paint** (drawing locked):
 work out the outside-wall length and how many cans to buy (one can covers
 50 ft, no part-cans). Only at the end does the **inspector** appear,
 asking Socratic proof questions generated from the actual drawing —
-including a skeptical "I don't think the living room is 1/2, prove it" —
+including an equation proof (length × width = squares, operator chosen
+by the builder) and a skeptical "I don't think the living room is 1/2,
+prove it" —
 then scoring the design out of 100 with stars. Failures are named only in
 the verdict; back-to-drawing and re-inspection keep the best score. Undo/
 redo, clear rooms/all, autosave and deep links
