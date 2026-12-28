@@ -1,6 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { makeRng, generateQuiz, generateFullMock, makeQuestion, fractionChoices,
   sameValue, QUIZ_PLAN, FAST_DENOMS, isAnswered, isCorrectAnswer,
   examSlots, makeFastQuestion, difficultyForTheta, updateAbility,
@@ -444,4 +446,28 @@ test("every generated visual actually renders", () => {
     "linePlot", "circleGraph", "clock", "lShape"]) {
     assert.ok(kinds.has(k), `visual kind ${k} exercised`);
   }
+});
+
+test("results report renders from the snapshot alone (patch #28 regression)", () => {
+  // renderResults was extracted from finishQuiz in patch #21 so results
+  // are a deep-linkable snapshot view, but its template kept one
+  // reference to finishQuiz's local `estimate`. For estimate-bearing
+  // modes (full math mock, reading mock) evaluating the template threw
+  // ReferenceError before app.innerHTML was assigned: confetti, then
+  // nothing -- and quiz.finished was already true, so Finish went dead.
+  // renderResults is DOM code (not exported), so pin the contract at
+  // source level: it must read the SD from the snapshot, and finishQuiz
+  // must save it there.
+  const src = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const start = src.indexOf("function renderResults(snapshot)");
+  assert.ok(start >= 0, "renderResults exists");
+  const renderResults = src.slice(start);
+  assert.ok(!/\bestimate\./.test(renderResults),
+    "renderResults must not reference finishQuiz's local `estimate`");
+  assert.ok(renderResults.includes("estimateSd"),
+    "renderResults reads estimateSd from the snapshot");
+  const finishStart = src.indexOf("function finishQuiz()");
+  const finishQuiz = src.slice(finishStart, start);
+  assert.ok(finishQuiz.includes("estimateSd: estimate.sd"),
+    "finishQuiz saves estimateSd into the result snapshot");
 });

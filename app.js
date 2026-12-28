@@ -6381,7 +6381,7 @@ function finishQuiz() {
 function renderResults(snapshot) {
   currentView = "results";
   const { score, possible, perfect, level, showsEstimate, seconds,
-    estimatedScale } = snapshot;
+    estimatedScale, estimateSd } = snapshot;
   const subject = EXAM_MODES[snapshot.mode].subject;
   quiz = { mode: snapshot.mode, benchmark: snapshot.benchmark || null,
     total: snapshot.total,
@@ -6421,7 +6421,7 @@ function renderResults(snapshot) {
           ${perfect ? giftHTML("giftResults") : ""}
           <p>⏱ Time: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} ·
              Best raw score: ${bestForMode(quiz.mode)} ·
-             ${showsEstimate ? `Estimated scale score: <strong>${estimatedScale}</strong> ± ${Math.round(estimate.sd)} (Level ${level})` : "Practice score — no FAST level estimated from this mode"}</p>
+             ${showsEstimate ? `Estimated scale score: <strong>${estimatedScale}</strong> ± ${Math.round(estimateSd || 8)} (Level ${level})` : "Practice score — no FAST level estimated from this mode"}</p>
         </div>
         ${(() => { const missedBench = [...new Set(quiz.questions
             .filter((q, i) => !isCorrectAnswer(q, quiz.answers[i])).map((q) => q.benchmark))];
